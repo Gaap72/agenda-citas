@@ -1,0 +1,85 @@
+.cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+  padding-bottom: var(--esp-3);
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.folio {
+  font-size: var(--tam-xs);
+  color: var(--color-texto-tenue);
+}
+
+.servicio {
+  font-size: var(--tam-lg);
+  font-weight: 700;
+}
+
+.resumen {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--esp-3);
+  margin: 0;
+}
+
+.resumen dt {
+  font-size: var(--tam-xs);
+  color: var(--color-texto-tenue);
+}
+
+.resumen dd {
+  margin: 2px 0 0;
+  font-size: var(--tam-sm);
+  font-weight: 600;
+}
+
+.accionesEstado {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie-suave);
+}
+
+.tituloBloque {
+  font-size: var(--tam-xs);
+  font-weight: 700;
+  color: var(--color-texto-suave);
+}
+
+.botonesEstado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+  padding-top: var(--esp-2);
+  border-top: 1px solid var(--color-borde);
+}
+
+.filaDoble {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-3);
+}
+
+.pie {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--esp-2);
+  padding-top: var(--esp-2);
+}

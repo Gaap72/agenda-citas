@@ -1,0 +1,29 @@
+.franja {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-2) var(--esp-4);
+  padding: var(--esp-2) var(--esp-4);
+  background: var(--color-hoja);
+  color: var(--color-hoja-texto);
+  font-size: var(--tam-xs);
+}
+
+.boton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-1);
+  min-height: 32px;
+  padding: 0 var(--esp-3);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: var(--radio-sm);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--color-hoja-texto);
+  font-size: var(--tam-xs);
+  font-weight: 600;
+}
+
+.boton:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}

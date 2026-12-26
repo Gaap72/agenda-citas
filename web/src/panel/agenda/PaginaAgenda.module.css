@@ -1,0 +1,348 @@
+.pagina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.titulo {
+  font-size: var(--tam-xl);
+  font-weight: 700;
+}
+
+.accionesCabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+}
+
+.barraControles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+}
+
+.grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.segmentos {
+  display: inline-flex;
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+
+.segmento {
+  min-height: 38px;
+  padding: 0 var(--esp-3);
+  border: 0;
+  background: var(--color-superficie);
+  color: var(--color-texto-suave);
+  font-size: var(--tam-sm);
+  font-weight: 600;
+}
+
+.segmentoActivo {
+  background: var(--color-hoja);
+  color: var(--color-hoja-texto);
+}
+
+.selectorInline {
+  min-height: 38px;
+  padding: 0 var(--esp-3);
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+  font-size: var(--tam-sm);
+}
+
+.tituloFecha {
+  font-size: var(--tam-base);
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--color-texto);
+}
+
+/* Rejilla de escritorio */
+.contenedorRejilla {
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+  overflow-x: auto;
+}
+
+.cabeceraColumnas {
+  display: grid;
+  border-bottom: 1px solid var(--color-borde);
+  background: var(--color-superficie-suave);
+}
+
+.celdaEsquina {
+  padding: var(--esp-2);
+  border-right: 1px solid var(--color-borde);
+  font-size: var(--tam-xs);
+  color: var(--color-texto-tenue);
+}
+
+.cabeceraColumna {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border-right: 1px solid var(--color-borde);
+  font-size: var(--tam-sm);
+  font-weight: 700;
+  min-width: 150px;
+}
+
+.cabeceraColumna:last-child {
+  border-right: 0;
+}
+
+.puntoColumna {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cuerpoRejilla {
+  display: grid;
+  position: relative;
+}
+
+.reglaHoras {
+  position: relative;
+  border-right: 1px solid var(--color-borde);
+  background: var(--color-superficie);
+}
+
+.marcaHora {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 2px var(--esp-2);
+  font-size: var(--tam-xs);
+  color: var(--color-texto-tenue);
+  text-align: right;
+  border-top: 1px solid var(--agenda-linea-hora);
+}
+
+.columna {
+  position: relative;
+  border-right: 1px solid var(--color-borde);
+  min-width: 150px;
+}
+
+.columna:last-child {
+  border-right: 0;
+}
+
+.franjaHoraLibre {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border: 0;
+  border-top: 1px solid var(--agenda-linea-hora);
+  background: transparent;
+  padding: 0;
+  z-index: 1;
+}
+
+.franjaHoraLibre:hover {
+  background: var(--color-hoja-suave);
+  opacity: 0.45;
+}
+
+.fueraHorario {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--agenda-fuera-horario);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bloqueo {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  z-index: 2;
+  padding: 4px 6px;
+  border: 1px dashed var(--color-borde-fuerte);
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--agenda-bloqueo-a),
+    var(--agenda-bloqueo-a) 6px,
+    var(--agenda-bloqueo-b) 6px,
+    var(--agenda-bloqueo-b) 12px
+  );
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  overflow: hidden;
+  font-size: var(--tam-xs);
+  color: var(--color-texto-suave);
+}
+
+.textoBloqueo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.borrarBloqueo {
+  border: 0;
+  background: var(--color-superficie);
+  color: var(--color-texto-suave);
+  border-radius: 4px;
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.borrarBloqueo:hover {
+  color: var(--color-error);
+}
+
+.citaBloque {
+  position: absolute;
+  z-index: 3;
+  padding: 4px 7px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 6px;
+  text-align: left;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--tam-xs);
+  line-height: 1.25;
+  box-shadow: var(--sombra-suave);
+}
+
+.citaCancelada {
+  opacity: 0.58;
+  border-style: dashed;
+}
+
+.citaHora {
+  font-weight: 700;
+}
+
+.citaCliente {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.citaServicio {
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineaAhora {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--agenda-ahora);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.lineaAhora::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--agenda-ahora);
+}
+
+/* Lista móvil */
+.listaMovil {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.grupoDiaMovil {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+}
+
+.tituloDiaMovil {
+  font-size: var(--tam-sm);
+  font-weight: 700;
+  text-transform: capitalize;
+  color: var(--color-texto-suave);
+}
+
+.itemCitaMovil {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px solid var(--color-borde);
+  border-left: 5px solid var(--color-hoja);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+}
+
+.itemBloqueoMovil {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border: 1px dashed var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie-suave);
+  font-size: var(--tam-sm);
+}
+
+.infoMovil {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.accionesHueco {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}

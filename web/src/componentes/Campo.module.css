@@ -1,0 +1,54 @@
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-1);
+}
+
+.etiqueta {
+  font-size: var(--tam-sm);
+  font-weight: 600;
+  color: var(--color-texto);
+}
+
+.opcional {
+  font-weight: 400;
+  color: var(--color-texto-tenue);
+  margin-left: var(--esp-1);
+}
+
+.control {
+  width: 100%;
+  min-height: var(--tactil-min);
+  padding: var(--esp-2) var(--esp-3);
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  font-size: var(--tam-base);
+  transition: border-color var(--transicion-rapida);
+}
+
+textarea.control {
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.control:focus {
+  border-color: var(--color-hoja);
+}
+
+.controlInvalido {
+  border-color: var(--color-error);
+}
+
+.ayuda {
+  font-size: var(--tam-xs);
+  color: var(--color-texto-suave);
+}
+
+.error {
+  font-size: var(--tam-xs);
+  font-weight: 500;
+  color: var(--color-error);
+}

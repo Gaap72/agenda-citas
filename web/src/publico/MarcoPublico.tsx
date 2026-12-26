@@ -1,0 +1,59 @@
+import { formatearTelefono } from '@agenda/compartido';
+import type { NegocioPublico } from '@agenda/compartido';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { IconoTelefono, IconoUbicacion } from '../componentes/Iconos.tsx';
+import { IlustracionFlamboyan } from '../componentes/IlustracionFlamboyan.tsx';
+import estilos from './MarcoPublico.module.css';
+
+export function MarcoPublico({
+  negocio,
+  children,
+}: {
+  negocio?: NegocioPublico;
+  children: ReactNode;
+}) {
+  return (
+    <div className={estilos.pagina}>
+      <header className={estilos.encabezado}>
+        <IlustracionFlamboyan className={estilos.ilustracion} />
+        <div className={estilos.contenidoEncabezado}>
+          <p className={estilos.nombre}>
+            <Link to="/" className={estilos.enlaceMarca}>
+              {negocio ? negocio.nombre : 'Agenda de citas'}
+            </Link>
+          </p>
+          {negocio ? (
+            <div className={estilos.detalles}>
+              {negocio.direccion ? (
+                <span className={estilos.detalle}>
+                  <IconoUbicacion tam={15} />
+                  {negocio.direccion}
+                </span>
+              ) : null}
+              <span className={estilos.detalle}>
+                <IconoTelefono tam={15} />
+                <a href={`tel:${negocio.telefono}`} className="cifras">
+                  {formatearTelefono(negocio.telefono)}
+                </a>
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      <main id="contenido-principal" className={estilos.principal}>
+        {children}
+      </main>
+
+      <footer className={estilos.pie}>
+        <div className={estilos.contenidoPie}>
+          <span>{negocio ? `${negocio.nombre} · Horario local (${negocio.zonaHoraria})` : 'Reserva en línea'}</span>
+          <Link to="/entrar" className={estilos.enlacePanel}>
+            Acceso del equipo
+          </Link>
+        </div>
+      </footer>
+    </div>
+  );
+}

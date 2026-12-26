@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.pg
+.env
+docs
+capturas
+playwright-report
+test-results
+servidor/src/generado

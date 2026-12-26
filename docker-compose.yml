@@ -1,0 +1,38 @@
+# Prueba local de la imagen de producción: docker compose up --build
+services:
+  bd:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: agenda
+      POSTGRES_PASSWORD: agenda
+      POSTGRES_DB: agenda
+    volumes:
+      - datos:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agenda"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Aplica las migraciones y carga los datos de ejemplo; después termina.
+  preparar:
+    build: { context: ., target: compilar }
+    command: sh -c "npm run migrar && npm run semilla"
+    environment:
+      DATABASE_URL: postgresql://agenda:agenda@bd:5432/agenda
+    depends_on:
+      bd: { condition: service_healthy }
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://agenda:agenda@bd:5432/agenda
+      ORIGEN_PUBLICO: http://localhost:3000
+      # En local no hay HTTPS: sin esto el navegador no guardaría la cookie de sesión.
+      COOKIE_SEGURA: "false"
+    ports: ["3000:3000"]
+    depends_on:
+      preparar: { condition: service_completed_successfully }
+
+volumes:
+  datos:

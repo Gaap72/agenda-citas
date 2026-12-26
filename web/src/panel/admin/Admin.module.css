@@ -1,0 +1,238 @@
+.pagina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-5);
+}
+
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-3);
+}
+
+.titulo {
+  font-size: var(--tam-xl);
+  font-weight: 700;
+}
+
+.subtitulo {
+  font-size: var(--tam-sm);
+  color: var(--color-texto-suave);
+}
+
+.lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-3);
+}
+
+.tarjeta {
+  padding: var(--esp-4) var(--esp-5);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-4);
+}
+
+.tarjetaInactiva {
+  opacity: 0.72;
+  background: var(--color-superficie-suave);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.filaTitulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.nombre {
+  font-size: var(--tam-base);
+  font-weight: 700;
+}
+
+.meta {
+  font-size: var(--tam-sm);
+  color: var(--color-texto-suave);
+}
+
+.etiquetaInactiva {
+  padding: 2px 8px;
+  border-radius: var(--radio-pildora);
+  background: var(--color-superficie-suave);
+  border: 1px solid var(--color-borde);
+  font-size: var(--tam-xs);
+  color: var(--color-texto-suave);
+}
+
+.puntoColor {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.formularioPagina {
+  max-width: 660px;
+  padding: var(--esp-5);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.filaDoble {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--esp-3);
+}
+
+@media (max-width: 560px) {
+  .filaDoble {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.casilla {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-2);
+  min-height: 36px;
+  font-size: var(--tam-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.casilla input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-hoja);
+}
+
+.grupoOpciones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-sm);
+}
+
+.paletaColores {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.muestraColor {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.muestraColorActiva {
+  border-color: var(--color-texto);
+  box-shadow: 0 0 0 2px var(--color-superficie) inset;
+}
+
+.vistaPreviaColor {
+  padding: 4px 10px;
+  border-radius: var(--radio-sm);
+  font-size: var(--tam-xs);
+  font-weight: 600;
+}
+
+.horariosDia {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+  padding: var(--esp-3);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-sm);
+}
+
+.cabeceraDia {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.filaTramo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.inputHora {
+  min-height: 38px;
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+}
+
+.pieDialogo {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--esp-2);
+  padding-top: var(--esp-2);
+}
+
+.lineaActividad {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+}
+
+.itemActividad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--esp-2) var(--esp-4);
+  padding: var(--esp-3) var(--esp-4);
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.itemActividad:last-child {
+  border-bottom: 0;
+}
+
+.fraseActividad {
+  font-size: var(--tam-sm);
+  color: var(--color-texto);
+}
+
+.fechaActividad {
+  font-size: var(--tam-xs);
+  color: var(--color-texto-tenue);
+  white-space: nowrap;
+}

@@ -1,0 +1,152 @@
+.contenedor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-5);
+}
+
+.barraSemana {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-2);
+}
+
+.rangoSemana {
+  font-size: var(--tam-sm);
+  font-weight: 600;
+  color: var(--color-texto);
+  text-transform: capitalize;
+  text-align: center;
+}
+
+.dias {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--esp-1);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 60px;
+  padding: var(--esp-2) var(--esp-1);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  transition: border-color var(--transicion-rapida), background-color var(--transicion-rapida);
+}
+
+.dia:hover:not(:disabled) {
+  border-color: var(--color-hoja);
+  background: var(--color-hoja-suave);
+}
+
+.diaSeleccionado {
+  border-color: var(--color-hoja);
+  background: var(--color-hoja);
+  color: var(--color-hoja-texto);
+}
+
+.diaSeleccionado:hover:not(:disabled) {
+  background: var(--color-hoja-hover);
+  color: var(--color-hoja-texto);
+}
+
+.diaSinHuecos {
+  background: var(--color-superficie-suave);
+  color: var(--color-texto-tenue);
+  border-style: dashed;
+}
+
+.diaSemana {
+  font-size: var(--tam-xs);
+  text-transform: capitalize;
+}
+
+.diaNumero {
+  font-size: var(--tam-base);
+  font-weight: 700;
+}
+
+.puntoHuecos {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-acento);
+}
+
+.diaSeleccionado .puntoHuecos {
+  background: var(--color-hoja-texto);
+}
+
+.franjas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-5);
+}
+
+.grupoFranja {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-2);
+}
+
+.tituloFranja {
+  font-size: var(--tam-sm);
+  font-weight: 600;
+  color: var(--color-texto-suave);
+}
+
+.horas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: var(--esp-2);
+}
+
+.hora {
+  min-height: var(--tactil-min);
+  padding: 0 var(--esp-2);
+  border: 1px solid var(--color-borde-fuerte);
+  border-radius: var(--radio-sm);
+  background: var(--color-superficie);
+  color: var(--color-texto);
+  font-size: var(--tam-sm);
+  font-weight: 600;
+  transition: background-color var(--transicion-rapida), border-color var(--transicion-rapida);
+}
+
+.hora:hover {
+  border-color: var(--color-acento);
+  background: var(--color-acento-suave);
+}
+
+.horaSeleccionada {
+  border-color: var(--color-acento);
+  background: var(--color-acento);
+  color: var(--color-acento-texto);
+}
+
+.horaSeleccionada:hover {
+  background: var(--color-acento-hover);
+  color: var(--color-acento-texto);
+}
+
+.esqueletoSemana {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--esp-1);
+}
+
+.esqueletoHoras {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: var(--esp-2);
+}

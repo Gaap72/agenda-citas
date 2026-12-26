@@ -1,0 +1,22 @@
+# Despliegue en Render (plan gratuito) con la base en Neon. Pasos en el README.
+services:
+  - type: web
+    name: agenda-citas
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build && npm run migrar
+    startCommand: npm start
+    healthCheckPath: /api/salud
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Cadena de conexión directa (no «pooled») de Neon. Se pega en el panel de Render, nunca aquí.
+      - key: DATABASE_URL
+        sync: false
+      - key: PROXIES_CONFIABLES
+        value: "1"
+      # Carga datos ficticios y los renueva al arrancar si tienen más de un día. Quítalo en un negocio real.
+      - key: MODO_DEMO
+        value: "true"

@@ -1,0 +1,113 @@
+.esqueleto {
+  display: block;
+  border-radius: var(--radio-sm);
+  background: linear-gradient(
+    90deg,
+    var(--color-superficie-suave) 25%,
+    var(--color-borde) 50%,
+    var(--color-superficie-suave) 75%
+  );
+  background-size: 200% 100%;
+  animation: pulso 1.4s ease-in-out infinite;
+}
+
+@keyframes pulso {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.cajaEstado {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  padding: var(--esp-6);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-md);
+  background: var(--color-superficie);
+}
+
+.cajaError {
+  border-color: var(--color-error);
+  background: var(--color-error-fondo);
+}
+
+.tituloEstado {
+  font-size: var(--tam-lg);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: var(--esp-2);
+}
+
+.textoEstado {
+  color: var(--color-texto-suave);
+  max-width: 52ch;
+}
+
+.cajaError .tituloEstado,
+.cajaError .textoEstado {
+  color: var(--color-error);
+}
+
+.insignia {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--radio-pildora);
+  font-size: var(--tam-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.CONFIRMADA {
+  background: var(--estado-confirmada-fondo);
+  color: var(--estado-confirmada-texto);
+}
+
+.ATENDIDA {
+  background: var(--estado-atendida-fondo);
+  color: var(--estado-atendida-texto);
+}
+
+.NO_ASISTIO {
+  background: var(--estado-ausente-fondo);
+  color: var(--estado-ausente-texto);
+}
+
+.CANCELADA {
+  background: var(--estado-cancelada-fondo);
+  color: var(--estado-cancelada-texto);
+}
+
+.alerta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-3);
+  padding: var(--esp-3) var(--esp-4);
+  border-radius: var(--radio-sm);
+  border: 1px solid transparent;
+  font-size: var(--tam-sm);
+}
+
+.alertaError {
+  background: var(--color-error-fondo);
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.alertaExito {
+  background: var(--color-exito-fondo);
+  border-color: var(--color-exito);
+  color: var(--color-exito);
+}
+
+.alertaAviso {
+  background: var(--color-aviso-fondo);
+  border-color: var(--color-aviso);
+  color: var(--color-aviso);
+}

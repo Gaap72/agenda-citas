@@ -1,0 +1,174 @@
+/* Sistema de diseño inspirado en el flamboyán de Mérida:
+ * coral rojo profundo para la acción principal, verde hoja oscuro para la estructura,
+ * y piedra caliza clara con amplio aire. */
+:root {
+  color-scheme: light dark;
+
+  /* Colores principales */
+  --color-fondo: #faf8f5;
+  --color-superficie: #ffffff;
+  --color-superficie-suave: #f2efe9;
+  --color-superficie-elevada: #ffffff;
+  --color-borde: #ddd6cb;
+  --color-borde-fuerte: #bfb6a8;
+
+  /* Texto */
+  --color-texto: #1b221e;
+  --color-texto-suave: #4f5853;
+  --color-texto-tenue: #68706b;
+
+  /* Acento principal (flor de flamboyán) */
+  --color-acento: #b83227;
+  --color-acento-hover: #96261c;
+  --color-acento-activo: #7c1e16;
+  --color-acento-suave: #fceee9;
+  --color-acento-texto: #ffffff;
+
+  /* Estructura (hoja de flamboyán) */
+  --color-hoja: #1e4d3b;
+  --color-hoja-hover: #163b2d;
+  --color-hoja-suave: #e9f2ee;
+  --color-hoja-texto: #ffffff;
+
+  /* Ilustración del flamboyán */
+  --flamboyan-tronco: #5a4638;
+  --flamboyan-hoja: #275e48;
+  --flamboyan-hoja-clara: #3b7a60;
+  --flamboyan-flor-1: #c93729;
+  --flamboyan-flor-2: #e35636;
+  --flamboyan-flor-3: #f07b42;
+
+  /* Estados semánticos */
+  --estado-confirmada-fondo: #e6f4ed;
+  --estado-confirmada-texto: #165239;
+  --estado-atendida-fondo: #e7f0f8;
+  --estado-atendida-texto: #184973;
+  --estado-ausente-fondo: #fdf2e4;
+  --estado-ausente-texto: #7d4307;
+  --estado-cancelada-fondo: #efeeec;
+  --estado-cancelada-texto: #525654;
+
+  /* Alertas */
+  --color-error: #a62019;
+  --color-error-fondo: #fdeceb;
+  --color-exito: #175c3e;
+  --color-exito-fondo: #e6f5ee;
+  --color-aviso: #804708;
+  --color-aviso-fondo: #fef4e6;
+
+  /* Agenda */
+  --agenda-fuera-horario: #f1ede6;
+  --agenda-bloqueo-a: #e8e2d8;
+  --agenda-bloqueo-b: #f6f3ee;
+  --agenda-linea-hora: #e5dfd5;
+  --agenda-ahora: #b83227;
+
+  /* Foco y sombras */
+  --color-foco: #1e4d3b;
+  --sombra-suave: 0 1px 2px rgba(27, 34, 30, 0.06);
+  --sombra-dialogo: 0 16px 40px rgba(27, 34, 30, 0.18);
+
+  /* Tipografía */
+  --fuente-base: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --tam-xs: 0.75rem;
+  --tam-sm: 0.875rem;
+  --tam-base: 1rem;
+  --tam-lg: 1.125rem;
+  --tam-xl: 1.375rem;
+  --tam-2xl: 1.75rem;
+  --tam-3xl: 2.125rem;
+
+  /* Espaciado */
+  --esp-1: 0.25rem;
+  --esp-2: 0.5rem;
+  --esp-3: 0.75rem;
+  --esp-4: 1rem;
+  --esp-5: 1.25rem;
+  --esp-6: 1.5rem;
+  --esp-8: 2rem;
+  --esp-10: 2.5rem;
+  --esp-12: 3rem;
+
+  /* Radios y medidas */
+  --radio-sm: 6px;
+  --radio-md: 10px;
+  --radio-lg: 14px;
+  --radio-pildora: 999px;
+  --tactil-min: 44px;
+  --ancho-publico: 760px;
+  --ancho-panel: 1280px;
+  --ancho-barra-lateral: 236px;
+
+  /* Transiciones */
+  --transicion-rapida: 150ms ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-fondo: #121715;
+    --color-superficie: #1a211e;
+    --color-superficie-suave: #222b27;
+    --color-superficie-elevada: #232c28;
+    --color-borde: #313d37;
+    --color-borde-fuerte: #45544d;
+
+    --color-texto: #eef2ef;
+    --color-texto-suave: #b4bfb9;
+    --color-texto-tenue: #8d9a93;
+
+    --color-acento: #cf4234;
+    --color-acento-hover: #df5445;
+    --color-acento-activo: #b43225;
+    --color-acento-suave: #361d1a;
+    --color-acento-texto: #ffffff;
+
+    --color-hoja: #27634c;
+    --color-hoja-hover: #327a5e;
+    --color-hoja-suave: #193026;
+    --color-hoja-texto: #ffffff;
+
+    --flamboyan-tronco: #9a806c;
+    --flamboyan-hoja: #387a5e;
+    --flamboyan-hoja-clara: #50997a;
+    --flamboyan-flor-1: #d94a3a;
+    --flamboyan-flor-2: #ea6849;
+    --flamboyan-flor-3: #f28a57;
+
+    --estado-confirmada-fondo: #163628;
+    --estado-confirmada-texto: #8dd6b5;
+    --estado-atendida-fondo: #162e42;
+    --estado-atendida-texto: #8cc2eb;
+    --estado-ausente-fondo: #3a2710;
+    --estado-ausente-texto: #f1be7b;
+    --estado-cancelada-fondo: #2a2f2d;
+    --estado-cancelada-texto: #b8c0bc;
+
+    --color-error: #f28b82;
+    --color-error-fondo: #3a1a18;
+    --color-exito: #82d4af;
+    --color-exito-fondo: #143325;
+    --color-aviso: #f2c078;
+    --color-aviso-fondo: #362611;
+
+    --agenda-fuera-horario: #161c19;
+    --agenda-bloqueo-a: #28312c;
+    --agenda-bloqueo-b: #1e2622;
+    --agenda-linea-hora: #2b3530;
+    --agenda-ahora: #e35c4e;
+
+    --color-foco: #8cc8ad;
+    --sombra-suave: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --sombra-dialogo: 0 20px 48px rgba(0, 0, 0, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

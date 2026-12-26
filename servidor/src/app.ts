@@ -1,0 +1,137 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import express, { Router } from 'express';
+import type { Express } from 'express';
+import helmet from 'helmet';
+import type { Bd } from './bd.ts';
+import type { Config } from './config.ts';
+import { manejadorErrores, noEncontrado } from './errores.ts';
+import { crearCargarSesion } from './middlewares/autenticacion.ts';
+import { crearMiddlewareCsrf } from './middlewares/csrf.ts';
+import { crearLimitadores } from './middlewares/limites.ts';
+import { crearRutasAuditoria } from './modulos/auditoria/rutas.ts';
+import { crearRutasBloqueos } from './modulos/bloqueos/rutas.ts';
+import { crearRutasCitas } from './modulos/citas/rutas.ts';
+import { crearRutasClientes } from './modulos/clientes/rutas.ts';
+import { crearRutasNegocioAdmin, crearRutasNegocioPanel } from './modulos/negocio/rutas.ts';
+import { crearRutasProfesionalesAdmin, crearRutasProfesionalesPanel } from './modulos/profesionales/rutas.ts';
+import { crearRutasPublico } from './modulos/publico/rutas.ts';
+import { crearRutasResumen } from './modulos/resumen/rutas.ts';
+import { crearRutasServiciosAdmin, crearRutasServiciosPanel } from './modulos/servicios/rutas.ts';
+import { crearRutasSesion } from './modulos/sesion/rutas.ts';
+import { crearRutasUsuarios } from './modulos/usuarios/rutas.ts';
+import type { Reloj } from './tipos.ts';
+
+export interface OpcionesApp {
+  prisma: Bd;
+  config: Config;
+  reloj?: Reloj;
+}
+
+export function crearApp({ prisma, config, reloj = () => new Date() }: OpcionesApp): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.proxiesConfiables > 0) {
+    app.set('trust proxy', config.proxiesConfiables);
+  }
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'"],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+    }),
+  );
+
+  app.use(express.json({ limit: '50kb' }));
+
+  const limites = crearLimitadores(config);
+  const api = Router();
+
+  api.get('/salud', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ estado: 'ok' });
+    } catch {
+      res.status(503).json({ estado: 'error' });
+    }
+  });
+
+  api.use(crearMiddlewareCsrf(config));
+  api.use(crearCargarSesion(prisma, reloj));
+
+  api.use('/publico', crearRutasPublico(prisma, reloj, limites));
+  api.use('/sesion', crearRutasSesion(prisma, config, reloj, limites));
+
+  const panel = Router();
+  panel.use('/', crearRutasCitas(prisma, reloj));
+  panel.use('/clientes', crearRutasClientes(prisma, reloj));
+  panel.use('/bloqueos', crearRutasBloqueos(prisma, reloj));
+  panel.use('/resumen', crearRutasResumen(prisma));
+  panel.use('/servicios', crearRutasServiciosPanel(prisma, reloj));
+  panel.use('/profesionales', crearRutasProfesionalesPanel(prisma, reloj));
+  panel.use('/negocio', crearRutasNegocioPanel(prisma, reloj));
+  api.use('/panel', panel);
+
+  const admin = Router();
+  admin.use('/servicios', crearRutasServiciosAdmin(prisma, reloj));
+  admin.use('/profesionales', crearRutasProfesionalesAdmin(prisma, reloj));
+  admin.use('/negocio', crearRutasNegocioAdmin(prisma, reloj));
+  admin.use('/usuarios', crearRutasUsuarios(prisma, reloj));
+  admin.use('/auditoria', crearRutasAuditoria(prisma));
+  api.use('/admin', admin);
+
+  api.use((_req, _res, next) => {
+    next(noEncontrado('Ruta no encontrada'));
+  });
+
+  app.use('/api', api);
+
+  const indexHtml = join(config.carpetaWeb, 'index.html');
+  if (config.entorno === 'production' && existsSync(indexHtml)) {
+    const carpetaAssets = join(config.carpetaWeb, 'assets');
+    if (existsSync(carpetaAssets)) {
+      app.use(
+        '/assets',
+        express.static(carpetaAssets, {
+          immutable: true,
+          maxAge: '1y',
+        }),
+      );
+      app.use('/assets', (_req, res) => {
+        res.status(404).end();
+      });
+    }
+
+    app.use(
+      express.static(config.carpetaWeb, {
+        index: false,
+        maxAge: '1h',
+        setHeaders: (res, rutaArchivo) => {
+          if (rutaArchivo === indexHtml) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
+
+    app.get('/{*ruta}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexHtml);
+    });
+  }
+
+  app.use(manejadorErrores);
+  return app;
+}
