@@ -130,6 +130,29 @@ export function PaginaEntrar() {
           <p className={estilos.subtitulo}>Ingresa con tu correo y contraseña del equipo.</p>
         </div>
 
+        {mostrarDemo && usuariosDemo.length > 0 ? (
+          <section className={estilos.cajaDemo} aria-label="Accesos de demostración">
+            <h2 className={estilos.tituloDemo}>Prueba el panel con un clic</h2>
+            {usuariosDemo.map((u) => (
+              <div key={u.correo} className={estilos.filaDemo}>
+                <div className={estilos.datosDemo}>
+                  <strong>
+                    {u.nombre} ({u.rol === 'ADMIN' ? 've todo' : 've solo su agenda'})
+                  </strong>
+                </div>
+                <Boton
+                  variante="secundario"
+                  compacto
+                  disabled={mutacionEntrar.isPending}
+                  onClick={() => usarAccesoDemo(u.correo, u.clave)}
+                >
+                  Entrar como {u.nombre.split(' ')[0]}
+                </Boton>
+              </div>
+            ))}
+          </section>
+        ) : null}
+
         <form className={estilos.formulario} onSubmit={manejarEnvio} noValidate>
           {errorGeneral ? <Alerta tipo="error">{errorGeneral}</Alerta> : null}
 
@@ -171,30 +194,6 @@ export function PaginaEntrar() {
             Entrar al panel
           </Boton>
         </form>
-
-        {mostrarDemo && usuariosDemo.length > 0 ? (
-          <section className={estilos.cajaDemo} aria-label="Accesos de demostración">
-            <h2 className={estilos.tituloDemo}>Accesos de demostración</h2>
-            {usuariosDemo.map((u) => (
-              <div key={u.correo} className={estilos.filaDemo}>
-                <div className={estilos.datosDemo}>
-                  <strong>
-                    {u.nombre} ({u.rol === 'ADMIN' ? 'Administración' : 'Empleado'})
-                  </strong>
-                  <span>{u.correo}</span>
-                </div>
-                <Boton
-                  variante="secundario"
-                  compacto
-                  disabled={mutacionEntrar.isPending}
-                  onClick={() => usarAccesoDemo(u.correo, u.clave)}
-                >
-                  Usar acceso
-                </Boton>
-              </div>
-            ))}
-          </section>
-        ) : null}
 
         <p className={estilos.volver}>
           <Link to="/">Volver a la página de reservas</Link>

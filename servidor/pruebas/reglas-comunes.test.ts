@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, inject } from 'vitest';
+import { afterAll } from 'vitest';
 import { AHORA_BASE, describirReglas } from '../../pruebas-comunes/reglas-api.ts';
 import type { Entorno } from '../../pruebas-comunes/reglas-api.ts';
 import { crearApiHttp } from '../../web/src/api/http.ts';
@@ -9,7 +9,7 @@ import { crearPrisma } from '../src/bd.ts';
 import { cargarSemilla } from '../src/lib/semilla-bd.ts';
 import { configPruebas, crearReloj, limpiarBd } from './ayudantes.ts';
 
-const prisma = crearPrisma(inject('urlBd'));
+const prisma = crearPrisma(process.env.URL_BD_PRUEBA!);
 
 afterAll(async () => {
   await prisma.$disconnect();

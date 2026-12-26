@@ -1,5 +1,6 @@
 /**
  * Antes de las pruebas del servidor: una base PostgreSQL de verdad, con las migraciones aplicadas.
+ * Sirve de molde: `bd-por-archivo.ts` hace una copia para cada archivo, y así corren en paralelo.
  * Con `DATABASE_URL_PRUEBAS` usa esa (así corre en CI); si no, enciende una temporal.
  */
 import { execFileSync } from 'node:child_process';

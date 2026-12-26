@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link, useLocation } from 'react-router';
 import { usarEntornoApi } from '../api/contexto.tsx';
 import { usarAvisos } from './Avisos.tsx';
 import estilos from './FranjaDemo.module.css';
@@ -9,6 +10,7 @@ export function FranjaDemo() {
   const { api, esDemo, reiniciarDemo } = usarEntornoApi();
   const consultas = useQueryClient();
   const { notificar } = usarAvisos();
+  const enPanel = /^\/(panel|entrar)/.test(useLocation().pathname);
   const [reiniciando, setReiniciando] = useState(false);
 
   const consultaNegocio = useQuery({
@@ -42,6 +44,12 @@ export function FranjaDemo() {
           ? 'Demostración: los datos se guardan solo en este navegador'
           : 'Demostración con datos ficticios que se renuevan solos'}
       </span>
+      <Link to={enPanel ? '/' : '/entrar'} className={estilos.boton}>
+        {enPanel ? 'Ver la página de reservas' : 'Ver el panel del negocio'}
+      </Link>
+      <a href="https://github.com/Gaap72/agenda-citas" className={estilos.enlace}>
+        Código en GitHub
+      </a>
       {esDemo && reiniciarDemo ? (
         <button type="button" className={estilos.boton} onClick={manejarReinicio} disabled={reiniciando}>
           <IconoReiniciar tam={14} />

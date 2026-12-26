@@ -238,8 +238,10 @@ describe('flujo público de reservas y gestión de cita', () => {
       await screen.findByText(/Demostración con datos ficticios que se renuevan solos/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reiniciar datos/i })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: /Accesos de demostración/i })).toBeInTheDocument();
-    expect(screen.getByText('admin@flamboyan.example')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Prueba el panel con un clic' })).toBeInTheDocument();
+    // Cada botón dice a quién corresponde: dos «Usar acceso» iguales no se distinguen con un lector de pantalla.
+    expect(screen.getByRole('button', { name: 'Entrar como Renata' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Entrar como Paola' })).toBeInTheDocument();
   });
 
   it('el enlace «Ir al contenido principal» enfoca <main> sin romper la ruta con enrutador hash', async () => {

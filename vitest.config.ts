@@ -10,8 +10,8 @@ export default defineConfig({
           name: 'servidor',
           include: ['servidor/**/*.test.ts'],
           globalSetup: ['servidor/pruebas/preparar-bd.ts'],
-          // Comparten una base real: van de uno en uno y cada prueba empieza limpia.
-          fileParallelism: false,
+          setupFiles: ['servidor/pruebas/bd-por-archivo.ts'],
+          maxWorkers: 4,
           hookTimeout: 60_000,
           testTimeout: 20_000,
         },

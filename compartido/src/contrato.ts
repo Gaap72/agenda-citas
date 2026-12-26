@@ -15,6 +15,7 @@ z.config(es());
 
 const id = z.uuid('Identificador no válido');
 /** PostgreSQL no admite el carácter nulo y los demás de control solo sirven para ensuciar (salvo el salto de línea). */
+// oxlint-disable-next-line no-control-regex -- justo se buscan caracteres de control
 const limpio = z.string().regex(/^[^\u0000-\u0009\u000b-\u001f\u007f]*$/, 'Hay caracteres que no se admiten').trim();
 const texto = (min: number, max: number, nombre: string) =>
   limpio

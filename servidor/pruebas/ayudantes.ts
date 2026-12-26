@@ -1,7 +1,6 @@
 import { textoBusquedaCliente } from '@agenda/compartido';
 import type { Express } from 'express';
 import request from 'supertest';
-import { inject } from 'vitest';
 import { crearApp } from '../src/app.ts';
 import { crearPrisma } from '../src/bd.ts';
 import type { Bd } from '../src/bd.ts';
@@ -38,7 +37,7 @@ export function crearReloj(inicial: Date): RelojControlable {
 export function configPruebas(parcial?: Partial<Config>): Config {
   return {
     entorno: 'test',
-    urlBd: inject('urlBd'),
+    urlBd: process.env.URL_BD_PRUEBA!,
     puerto: 0,
     origenPublico: ORIGEN,
     proxiesConfiables: 0,

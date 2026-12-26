@@ -7,7 +7,7 @@
   padding: var(--esp-2) var(--esp-4);
   background: var(--color-hoja);
   color: var(--color-hoja-texto);
-  font-size: var(--tam-xs);
+  font-size: var(--tam-sm);
 }
 
 .boton {
@@ -20,10 +20,23 @@
   border-radius: var(--radio-sm);
   background: rgba(255, 255, 255, 0.12);
   color: var(--color-hoja-texto);
-  font-size: var(--tam-xs);
+  font-size: var(--tam-sm);
   font-weight: 600;
+  text-decoration: none;
 }
 
 .boton:hover:not(:disabled) {
+  color: var(--color-hoja-texto);
   background: rgba(255, 255, 255, 0.22);
+}
+
+.enlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tactil-min);
+  color: var(--color-hoja-texto);
+}
+
+.enlace:hover {
+  color: var(--color-hoja-texto);
 }

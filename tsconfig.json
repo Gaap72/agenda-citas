@@ -5,5 +5,5 @@
     "noUnusedLocals": true, "noUnusedParameters": true, "verbatimModuleSyntax": true, "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true, "types": ["node", "vite/client"]
   },
-  "include": ["compartido/src", "servidor/src", "servidor/prisma", "servidor/prisma.config.ts", "web/src", "web/vite.config.ts", "e2e", "*.config.ts"]
+  "include": ["compartido/src", "servidor/src", "servidor/prisma", "servidor/prisma.config.ts", "servidor/pruebas", "pruebas-comunes", "web/src", "web/vite.config.ts", "e2e", "*.config.ts"]
 }

@@ -29,7 +29,7 @@
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "test:rapidas": "vitest run --project compartido --project web",
-    "test:e2e": "playwright test",
+    "test:e2e": "npm run build && npm run build:demo && playwright test",
     "postinstall": "npm run generar"
   },
   "devDependencies": {
@@ -40,9 +40,17 @@
     "vitest": "5.1.2"
   },
   "allowScripts": {
+    "@embedded-postgres/darwin-arm64@19.0.0-beta.20": true,
+    "@embedded-postgres/darwin-x64@19.0.0-beta.20": true,
+    "@embedded-postgres/linux-arm64@19.0.0-beta.20": true,
+    "@embedded-postgres/linux-x64@19.0.0-beta.20": true,
     "@embedded-postgres/windows-x64@19.0.0-beta.20": true,
     "@prisma/engines@7.10.1": true,
     "esbuild@0.28.2": true,
     "prisma@7.10.1": true
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "3.27.0"
   }
 }

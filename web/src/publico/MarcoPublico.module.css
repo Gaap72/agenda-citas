@@ -1,38 +1,37 @@
+/* En el celular, la copa del flamboyán es la cabecera; en pantallas anchas, un panel lateral fijo. */
 .pagina {
   min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
 }
 
+/* Los colores del encabezado son fijos: van sobre la ilustración, igual en modo claro y oscuro. */
 .encabezado {
-  position: relative;
-  overflow: hidden;
-  border-bottom: 1px solid var(--color-borde);
-  background: var(--color-superficie);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 236px;
+  padding: 148px var(--esp-4) var(--esp-5);
+  color: #ffffff;
+  /* El degradado oscurece las hojas detrás del texto. */
+  background:
+    linear-gradient(transparent 44%, rgb(15 61 45 / 0.94) 66%, #0f3d2d),
+    #0f3d2d url('../estilos/flamboyan.svg') 60% -60px / max(560px, 100%) auto no-repeat;
 }
 
 .contenidoEncabezado {
-  position: relative;
-  z-index: 1;
+  width: 100%;
   max-width: var(--ancho-publico);
   margin: 0 auto;
-  padding: var(--esp-6) var(--esp-4) var(--esp-5);
   display: flex;
   flex-direction: column;
   gap: var(--esp-2);
 }
 
 .nombre {
-  font-size: var(--tam-2xl);
-  font-weight: 700;
-  color: var(--color-hoja);
-  max-width: 24ch;
-}
-
-@media (prefers-color-scheme: dark) {
-  .nombre {
-    color: var(--color-texto);
-  }
+  font-size: var(--tam-3xl);
+  font-weight: 750;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .enlaceMarca {
@@ -43,43 +42,36 @@
 .detalles {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--esp-2) var(--esp-5);
+  gap: var(--esp-1) var(--esp-5);
   font-size: var(--tam-sm);
-  color: var(--color-texto-suave);
+  color: #dcebe3;
 }
 
 .detalle {
   display: inline-flex;
   align-items: center;
-  gap: var(--esp-1);
+  gap: var(--esp-2);
 }
 
 .detalle a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tactil-min);
   color: inherit;
   text-decoration: none;
 }
 
 .detalle a:hover {
   text-decoration: underline;
-  color: var(--color-enlace);
 }
 
-.ilustracion {
-  position: absolute;
-  top: 0;
-  right: -18px;
-  width: 260px;
-  height: auto;
-  pointer-events: none;
-  opacity: 0.92;
+.encabezado :focus-visible {
+  outline-color: #ffffff;
 }
 
-@media (max-width: 600px) {
-  .ilustracion {
-    width: 170px;
-    right: -24px;
-    opacity: 0.55;
-  }
+.columna {
+  display: flex;
+  flex-direction: column;
 }
 
 .principal {
@@ -91,9 +83,8 @@
 }
 
 .pie {
+  padding: var(--esp-3) var(--esp-4);
   border-top: 1px solid var(--color-borde);
-  background: var(--color-superficie);
-  padding: var(--esp-4);
 }
 
 .contenidoPie {
@@ -103,8 +94,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--esp-3);
-  font-size: var(--tam-xs);
+  gap: var(--esp-1) var(--esp-4);
+  font-size: var(--tam-sm);
   color: var(--color-texto-suave);
 }
 
@@ -114,4 +105,45 @@
   min-height: var(--tactil-min);
   display: inline-flex;
   align-items: center;
+}
+
+@media (min-width: 960px) {
+  .pagina {
+    display: grid;
+    grid-template-columns: clamp(340px, 36vw, 520px) minmax(0, 1fr);
+  }
+
+  .encabezado {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    padding: var(--esp-10);
+    background: #0c3226 url('../estilos/flamboyan.svg') 50% 0 / cover no-repeat;
+  }
+
+  .contenidoEncabezado {
+    margin: 0;
+    gap: var(--esp-4);
+  }
+
+  .nombre {
+    font-size: clamp(2.5rem, 3.6vw, 3.5rem);
+  }
+
+  .detalles {
+    flex-direction: column;
+    font-size: var(--tam-base);
+  }
+
+  .columna {
+    min-height: 100dvh;
+  }
+
+  .principal {
+    padding: var(--esp-12) var(--esp-10);
+  }
+
+  .pie {
+    padding-inline: var(--esp-10);
+  }
 }

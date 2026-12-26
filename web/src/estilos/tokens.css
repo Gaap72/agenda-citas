@@ -34,14 +34,6 @@
   --color-hoja-suave: #e9f2ee;
   --color-hoja-texto: #ffffff;
 
-  /* Ilustración del flamboyán */
-  --flamboyan-tronco: #5a4638;
-  --flamboyan-hoja: #275e48;
-  --flamboyan-hoja-clara: #3b7a60;
-  --flamboyan-flor-1: #c93729;
-  --flamboyan-flor-2: #e35636;
-  --flamboyan-flor-3: #f07b42;
-
   /* Estados semánticos */
   --estado-confirmada-fondo: #e6f4ed;
   --estado-confirmada-texto: #165239;
@@ -135,13 +127,6 @@
     --color-hoja-hover: #327a5e;
     --color-hoja-suave: #193026;
     --color-hoja-texto: #ffffff;
-
-    --flamboyan-tronco: #9a806c;
-    --flamboyan-hoja: #387a5e;
-    --flamboyan-hoja-clara: #50997a;
-    --flamboyan-flor-1: #d94a3a;
-    --flamboyan-flor-2: #ea6849;
-    --flamboyan-flor-3: #f28a57;
 
     --estado-confirmada-fondo: #163628;
     --estado-confirmada-texto: #8dd6b5;
