@@ -1,10 +1,13 @@
+import { ACCIONES } from '@agenda/compartido';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { crearApp } from '../src/app.ts';
 import { cargarConfig } from '../src/config.ts';
 import { crearPrimerAdmin } from '../src/crear-admin.ts';
-import { cargarSemilla } from '../src/lib/semilla-bd.ts';
+import { asegurarDemoAlArrancar, cargarSemilla, programarRenovacionDemo } from '../src/lib/semilla-bd.ts';
 import {
   ORIGEN,
+  configPruebas,
   crearCitaBd,
   crearCliente,
   crearEntornoPruebas,
@@ -30,23 +33,33 @@ beforeEach(async () => {
 });
 
 describe('administración, resumen exacto, auditoría, semilla y configuración', () => {
-  it('calcula el resumen con cifras exactas descontando bloqueos y cierres', async () => {
+  it('calcula el resumen con cifras exactas, cuenta inactivos con citas en ocupación y desempata porServicio por nombre', async () => {
     await crearUsuario(prisma, { correo: 'admin@ejemplo.test', clave: 'clave-super-segura', rol: 'ADMIN' });
     const srvCorte = await crearServicio(prisma, { nombre: 'Corte', duracionMin: 60, precioCentavos: 30_000 });
     const srvBarba = await crearServicio(prisma, { nombre: 'Barba', duracionMin: 30, precioCentavos: 15_000 });
+    const srvAfeitado = await crearServicio(prisma, { nombre: 'Afeitado', duracionMin: 30, precioCentavos: 10_000 });
 
     // Horario martes (2) y miércoles (3): 09:00 a 13:00 = 240 min/día -> 480 min totales.
     const prof = await crearProfesional(prisma, {
       nombre: 'Iván',
-      servicioIds: [srvCorte.id, srvBarba.id],
+      servicioIds: [srvCorte.id, srvBarba.id, srvAfeitado.id],
       horarios: [
         { diaSemana: 2, inicioMin: 540, finMin: 780 },
         { diaSemana: 3, inicioMin: 540, finMin: 780 },
       ],
     });
 
-    // Descontamos 60 min por bloqueo propio (martes 12:00-13:00) y 60 min por cierre global (miércoles 09:00-10:00).
-    // Tiempo disponible efectivo = 480 - 60 - 60 = 360 min.
+    // Profesional ya desactivada pero que tuvo 1 cita de 60 min el martes (con 240 min de horario ese día
+    // y 240 min el miércoles; descontamos el miércoles con bloqueo propio para que aporte 240 min exactos).
+    const profInactiva = await crearProfesional(prisma, {
+      nombre: 'Paola Inactiva',
+      activo: false,
+      servicioIds: [srvAfeitado.id],
+      horarios: [{ diaSemana: 2, inicioMin: 540, finMin: 780 }],
+    });
+
+    // Descontamos 60 min a Iván por bloqueo propio (martes 12:00-13:00) y 60 min por cierre global (miércoles 09:00-10:00).
+    // Iván disponible: 480 - 60 - 60 = 360 min. Paola inactiva disponible (martes): 240 min. Total = 600 min.
     await prisma.bloqueo.create({
       data: { profesionalId: prof.id, inicio: merida('2027-01-05T12:00'), fin: merida('2027-01-05T13:00'), motivo: 'P' },
     });
@@ -56,7 +69,9 @@ describe('administración, resumen exacto, auditoría, semilla y configuración'
 
     const cli = await crearCliente(prisma, { nombre: 'Cliente', telefono: '+529993000001' });
 
-    // Martes: 1 ATENDIDA (60 min, 30_000) + 1 CONFIRMADA (30 min, 15_000).
+    // Martes: Iván tiene 1 ATENDIDA Corte (60 min, 30_000) + 1 CONFIRMADA Barba (30 min, 15_000).
+    // Paola inactiva tiene 1 ATENDIDA Afeitado (120 min, 10_000) -> menos ingresos que Barba pero mismo # citas (1),
+    // y «Afeitado» va antes que «Barba» alfabéticamente!
     await crearCitaBd(prisma, {
       clienteId: cli.id,
       profesionalId: prof.id,
@@ -75,8 +90,17 @@ describe('administración, resumen exacto, auditoría, semilla y configuración'
       precioCentavos: 15_000,
       estado: 'CONFIRMADA',
     });
+    await crearCitaBd(prisma, {
+      clienteId: cli.id,
+      profesionalId: profInactiva.id,
+      servicioId: srvAfeitado.id,
+      inicio: merida('2027-01-05T09:00'),
+      fin: merida('2027-01-05T11:00'),
+      precioCentavos: 10_000,
+      estado: 'ATENDIDA',
+    });
 
-    // Miércoles: 1 NO_ASISTIO (90 min, 45_000) + 1 CANCELADA (60 min, 30_000).
+    // Miércoles: Iván tiene 1 NO_ASISTIO Corte (90 min, 45_000) + 1 CANCELADA Corte (60 min, 30_000).
     await crearCitaBd(prisma, {
       clienteId: cli.id,
       profesionalId: prof.id,
@@ -106,19 +130,20 @@ describe('administración, resumen exacto, auditoría, semilla y configuración'
     expect(res.body).toEqual({
       desde: '2027-01-05',
       hasta: '2027-01-06',
-      citas: { CONFIRMADA: 1, ATENDIDA: 1, NO_ASISTIO: 1, CANCELADA: 1 },
-      ingresosCentavos: 30_000,
+      citas: { CONFIRMADA: 1, ATENDIDA: 2, NO_ASISTIO: 1, CANCELADA: 1 },
+      ingresosCentavos: 40_000,
       porCobrarCentavos: 15_000,
-      // Minutos con cita no cancelada = 60 + 30 + 90 = 180; disponibles = 360 -> 0.5 exacto.
+      // Minutos con cita no cancelada = 60 + 30 + 120 + 90 = 300; disponibles = 360 + 240 = 600 -> 0.5 exacto.
       ocupacion: 0.5,
-      // NO_ASISTIO (1) / (ATENDIDA (1) + NO_ASISTIO (1)) = 0.5 exacto.
-      tasaAusencias: 0.5,
+      // NO_ASISTIO (1) / (ATENDIDA (2) + NO_ASISTIO (1)) = 1/3.
+      tasaAusencias: 1 / 3,
       porDia: [
-        { fecha: '2027-01-05', citas: 2 },
+        { fecha: '2027-01-05', citas: 3 },
         { fecha: '2027-01-06', citas: 1 },
       ],
       porServicio: [
         { servicioId: srvCorte.id, nombre: 'Corte', citas: 2, ingresosCentavos: 30_000 },
+        { servicioId: srvAfeitado.id, nombre: 'Afeitado', citas: 1, ingresosCentavos: 10_000 },
         { servicioId: srvBarba.id, nombre: 'Barba', citas: 1, ingresosCentavos: 0 },
       ],
     });
@@ -289,23 +314,95 @@ describe('administración, resumen exacto, auditoría, semilla y configuración'
     expect(negGuardado.status).toBe(200);
     expect(negGuardado.body.telefono).toBe('+529995550199');
 
-    // Auditoría: ordenada descendente, sin claves, tokens ni teléfonos en detalle.
+    // Auditoría: ordenada descendente, acciones de ACCIONES, con asunto y sin claves, tokens ni teléfonos.
     const aud = await request(app).get('/api/admin/auditoria').set('Cookie', cookieAdmin1);
     expect(aud.status).toBe(200);
-    expect(aud.body.length).toBeGreaterThanOrEqual(6);
+    expect(aud.body.length).toBeGreaterThanOrEqual(9);
+    const accionesValidas = new Set<string>(ACCIONES);
+    for (const entrada of aud.body as { accion: string; asunto: string }[]) {
+      expect(accionesValidas.has(entrada.accion)).toBe(true);
+      expect(typeof entrada.asunto).toBe('string');
+      expect(entrada.asunto.length).toBeGreaterThan(0);
+      expect(entrada).not.toHaveProperty('entidad');
+      expect(entrada).not.toHaveProperty('detalle');
+    }
     const audTexto = JSON.stringify(aud.body);
     expect(audTexto).not.toContain('nueva-clave-muy-segura');
     expect(audTexto).not.toContain('clave-admin-dos');
     expect(audTexto).not.toContain('9995550199');
+    expect(audTexto).not.toContain('admin2@ejemplo.test');
   });
 
-  it('cargarSemilla respeta usuarios reales, soporta --reiniciar y crearPrimerAdmin inicializa negocio y admin', async () => {
+  it('protege /admin/usuarios en modo demo y renueva con asegurarDemoAlArrancar sin tocar usuarios reales', async () => {
+    await limpiarBd(prisma);
+
+    // En base vacía, asegurarDemoAlArrancar carga la semilla.
+    expect(await asegurarDemoAlArrancar(prisma, merida('2027-01-05T10:00'))).toBe('cargada');
+    expect(await prisma.usuario.count()).toBe(2);
+
+    const appDemo = crearApp({ prisma, reloj, config: configPruebas({ modoDemo: true }) });
+    const cookieDemo = await iniciarSesion(appDemo, 'admin@flamboyan.example', 'demo-admin-2026');
+
+    // En modo demo, GET /admin/usuarios funciona, pero POST y PATCH dan 403 con el mensaje exacto.
+    const lista = await request(appDemo).get('/api/admin/usuarios').set('Cookie', cookieDemo);
+    expect(lista.status).toBe(200);
+    const adminId = lista.body[0].id as string;
+
+    const crearDemo = await request(appDemo)
+      .post('/api/admin/usuarios')
+      .set('Origin', ORIGEN)
+      .set('Cookie', cookieDemo)
+      .send({
+        correo: 'intruso@ejemplo.test',
+        nombre: 'Intruso',
+        clave: 'clave-muy-larga-123',
+        rol: 'ADMIN',
+        profesionalId: null,
+      });
+    expect(crearDemo.status).toBe(403);
+    expect(crearDemo.body.error).toEqual({
+      codigo: 'SIN_PERMISO',
+      mensaje: 'En la demostración no se pueden cambiar los usuarios',
+    });
+
+    const editarDemo = await request(appDemo)
+      .patch(`/api/admin/usuarios/${adminId}`)
+      .set('Origin', ORIGEN)
+      .set('Cookie', cookieDemo)
+      .send({ clave: 'otra-clave-super-segura' });
+    expect(editarDemo.status).toBe(403);
+    expect(editarDemo.body.error).toEqual({
+      codigo: 'SIN_PERMISO',
+      mensaje: 'En la demostración no se pueden cambiar los usuarios',
+    });
+
+    // Si alguien cambia el nombre del negocio en demo, asegurarDemoAlArrancar lo restaura.
+    await prisma.negocio.update({ where: { id: 1 }, data: { nombre: 'Nombre alterado' } });
+    expect(await asegurarDemoAlArrancar(prisma, merida('2027-01-05T13:00'))).toBe('reiniciada');
+    const negocioRestaurado = await prisma.negocio.findUniqueOrThrow({ where: { id: 1 } });
+    expect(negocioRestaurado.nombre).toBe('Estética Flamboyán');
+
+    // programarRenovacionDemo crea y detiene el temporizador limpiamente.
+    const detener = programarRenovacionDemo(prisma, 60_000, () => merida('2027-01-05T16:00'));
+    detener();
+
+    // Si existe un usuario real (no demo), asegurarDemoAlArrancar no toca nada.
+    await crearUsuario(prisma, { correo: 'duena@negocio-real.example', clave: 'clave-real-segura' });
+    await prisma.negocio.update({ where: { id: 1 }, data: { nombre: 'Negocio Real' } });
+    expect(await asegurarDemoAlArrancar(prisma, merida('2027-01-06T10:00'))).toBe('omitida');
+    expect((await prisma.negocio.findUniqueOrThrow({ where: { id: 1 } })).nombre).toBe('Negocio Real');
+  });
+
+  it('cargarSemilla respeta usuarios reales, soporta --reiniciar, crearPrimerAdmin inicializa y cargarConfig valida producción', async () => {
     await limpiarBd(prisma);
 
     // Carga inicial en base vacía.
     expect(await cargarSemilla(prisma, { ahora: merida('2027-01-05T10:00') })).toBe('cargada');
     expect(await prisma.usuario.count()).toBe(2);
     expect(await prisma.cita.count()).toBeGreaterThan(20);
+    // Verifica que la semilla rellena `busqueda` en los clientes (Sofía -> sofia).
+    const sofia = await prisma.cliente.findFirstOrThrow({ where: { nombre: { startsWith: 'Sofía' } } });
+    expect(sofia.busqueda).toContain('sofia');
 
     // Sin --reiniciar omite limpiamente.
     expect(await cargarSemilla(prisma, { ahora: merida('2027-01-05T10:00') })).toBe('omitida');
@@ -331,10 +428,20 @@ describe('administración, resumen exacto, auditoría, semilla y configuración'
       crearPrimerAdmin(prisma, { correo: 'duena@negocio.example', clave: 'otra-clave-segura' }),
     ).rejects.toThrow(/Ya existe/i);
 
-    // cargarConfig valida variables faltantes con mensajes claros.
+    // cargarConfig valida variables faltantes y exige ORIGEN_PUBLICO o RENDER_EXTERNAL_URL en producción.
     expect(() => cargarConfig({})).toThrow(/DATABASE_URL/);
     expect(() => cargarConfig({ DATABASE_URL: 'postgresql://a:b@localhost/c', PROXIES_CONFIABLES: '-1' })).toThrow(
       /PROXIES_CONFIABLES/,
     );
+    expect(() =>
+      cargarConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgresql://a:b@localhost/c' }),
+    ).toThrow(/ORIGEN_PUBLICO/);
+    expect(
+      cargarConfig({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://a:b@localhost/c',
+        RENDER_EXTERNAL_URL: 'https://mi-app.onrender.com',
+      }).origenPublico,
+    ).toBe('https://mi-app.onrender.com');
   });
 });

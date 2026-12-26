@@ -5,7 +5,7 @@ import type { Express } from 'express';
 import helmet from 'helmet';
 import type { Bd } from './bd.ts';
 import type { Config } from './config.ts';
-import { manejadorErrores, noEncontrado } from './errores.ts';
+import { manejadorErrores, noEncontrado, recordarRutaBase } from './errores.ts';
 import { crearCargarSesion } from './middlewares/autenticacion.ts';
 import { crearMiddlewareCsrf } from './middlewares/csrf.ts';
 import { crearLimitadores } from './middlewares/limites.ts';
@@ -49,6 +49,8 @@ export function crearApp({ prisma, config, reloj = () => new Date() }: OpcionesA
           baseUri: ["'self'"],
           formAction: ["'self'"],
           frameAncestors: ["'none'"],
+          // Cuando se sirve por HTTP (p. ej. docker compose local), forzar HTTPS rompe la carga de estáticos.
+          ...(config.cookieSegura ? {} : { upgradeInsecureRequests: null }),
         },
       },
     }),
@@ -71,25 +73,25 @@ export function crearApp({ prisma, config, reloj = () => new Date() }: OpcionesA
   api.use(crearMiddlewareCsrf(config));
   api.use(crearCargarSesion(prisma, reloj));
 
-  api.use('/publico', crearRutasPublico(prisma, reloj, limites));
-  api.use('/sesion', crearRutasSesion(prisma, config, reloj, limites));
+  api.use('/publico', recordarRutaBase, crearRutasPublico(prisma, config, reloj, limites));
+  api.use('/sesion', recordarRutaBase, crearRutasSesion(prisma, config, reloj, limites));
 
   const panel = Router();
-  panel.use('/', crearRutasCitas(prisma, reloj));
-  panel.use('/clientes', crearRutasClientes(prisma, reloj));
-  panel.use('/bloqueos', crearRutasBloqueos(prisma, reloj));
-  panel.use('/resumen', crearRutasResumen(prisma));
-  panel.use('/servicios', crearRutasServiciosPanel(prisma, reloj));
-  panel.use('/profesionales', crearRutasProfesionalesPanel(prisma, reloj));
-  panel.use('/negocio', crearRutasNegocioPanel(prisma, reloj));
+  panel.use('/', recordarRutaBase, crearRutasCitas(prisma, reloj));
+  panel.use('/clientes', recordarRutaBase, crearRutasClientes(prisma, reloj));
+  panel.use('/bloqueos', recordarRutaBase, crearRutasBloqueos(prisma, reloj));
+  panel.use('/resumen', recordarRutaBase, crearRutasResumen(prisma));
+  panel.use('/servicios', recordarRutaBase, crearRutasServiciosPanel(prisma, reloj));
+  panel.use('/profesionales', recordarRutaBase, crearRutasProfesionalesPanel(prisma, reloj));
+  panel.use('/negocio', recordarRutaBase, crearRutasNegocioPanel(prisma, reloj));
   api.use('/panel', panel);
 
   const admin = Router();
-  admin.use('/servicios', crearRutasServiciosAdmin(prisma, reloj));
-  admin.use('/profesionales', crearRutasProfesionalesAdmin(prisma, reloj));
-  admin.use('/negocio', crearRutasNegocioAdmin(prisma, reloj));
-  admin.use('/usuarios', crearRutasUsuarios(prisma, reloj));
-  admin.use('/auditoria', crearRutasAuditoria(prisma));
+  admin.use('/servicios', recordarRutaBase, crearRutasServiciosAdmin(prisma, reloj));
+  admin.use('/profesionales', recordarRutaBase, crearRutasProfesionalesAdmin(prisma, reloj));
+  admin.use('/negocio', recordarRutaBase, crearRutasNegocioAdmin(prisma, reloj));
+  admin.use('/usuarios', recordarRutaBase, crearRutasUsuarios(prisma, config, reloj));
+  admin.use('/auditoria', recordarRutaBase, crearRutasAuditoria(prisma));
   api.use('/admin', admin);
 
   api.use((_req, _res, next) => {

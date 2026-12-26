@@ -1,6 +1,6 @@
-import type { Bloqueo, CitaPanel, FechaLocal, TramoHorario } from '@agenda/compartido';
-import { limitesDelDia } from '@agenda/compartido';
-import { minutosEnZona } from './fechas.ts';
+import type { Bloqueo, CitaPanel, FechaLocal, ProfesionalPanel, TramoHorario } from '@agenda/compartido';
+import { fechaEnZona, limitesDelDia, minutosAHora } from '@agenda/compartido';
+import { diaSemanaLocal, minutosEnZona } from './fechas.ts';
 
 export interface CitaEnRejilla {
   cita: CitaPanel;
@@ -27,6 +27,13 @@ export interface FranjaFueraHorario {
   altoPorc: number;
 }
 
+export interface TramoLibreEnRejilla {
+  inicioMin: number;
+  finMin: number;
+  topPorc: number;
+  altoPorc: number;
+}
+
 /** Convierte un instante a minutos relativos al día local (0..1440), recortando si cruza medianoche. */
 function minutosEnDia(instanteIso: string, fecha: FechaLocal, zona: string): number {
   const instante = new Date(instanteIso);
@@ -42,14 +49,32 @@ function porcentaje(valor: number, inicioMin: number, finMin: number): number {
   return ((valor - inicioMin) / total) * 100;
 }
 
+function fusionarIntervalos(intervalos: readonly { inicio: number; fin: number }[]): { inicio: number; fin: number }[] {
+  const ordenados = intervalos
+    .filter((i) => i.fin > i.inicio)
+    .sort((a, b) => a.inicio - b.inicio || a.fin - b.fin);
+  const fusionados: { inicio: number; fin: number }[] = [];
+  for (const actual of ordenados) {
+    const ultimo = fusionados.at(-1);
+    if (ultimo && actual.inicio <= ultimo.fin) {
+      ultimo.fin = Math.max(ultimo.fin, actual.fin);
+    } else {
+      fusionados.push({ inicio: actual.inicio, fin: actual.fin });
+    }
+  }
+  return fusionados;
+}
+
 /**
  * Calcula las horas de inicio y fin de la rejilla (en múltiplos de 60 min) para abarcar
- * tanto los horarios laborales como citas o bloqueos fuera de horario.
+ * los horarios laborales, las citas (incluyendo las que cruzan medianoche) y bloqueos parciales.
  */
 export function calcularLimitesRejilla(
   citas: readonly CitaPanel[],
   horarios: readonly TramoHorario[],
   zona: string,
+  bloqueos: readonly Bloqueo[] = [],
+  fechasVisibles?: readonly FechaLocal[],
 ): { inicioMin: number; finMin: number } {
   let minInicio = 8 * 60;
   let maxFin = 20 * 60;
@@ -59,11 +84,34 @@ export function calcularLimitesRejilla(
     if (tramo.finMin > maxFin) maxFin = tramo.finMin;
   }
 
-  for (const cita of citas) {
-    const ini = minutosEnZona(cita.inicio, zona);
-    const fin = minutosEnZona(cita.fin, zona);
+  const incluirIntervaloEnDia = (inicioIso: string, finIso: string, fecha: FechaLocal, omitirDiaCompleto: boolean) => {
+    const { inicio: inicioDia, fin: finDia } = limitesDelDia(fecha, zona);
+    const iniInst = new Date(inicioIso);
+    const finInst = new Date(finIso);
+    if (finInst <= inicioDia || iniInst >= finDia) return;
+    const ini = minutosEnDia(inicioIso, fecha, zona);
+    const fin = minutosEnDia(finIso, fecha, zona);
+    if (fin <= ini) return;
+    // Un cierre de día completo llena el horario visible sin estirar la rejilla a 24 h.
+    if (omitirDiaCompleto && ini === 0 && fin === 1440) return;
     if (ini < minInicio) minInicio = ini;
     if (fin > maxFin) maxFin = fin;
+  };
+
+  if (fechasVisibles && fechasVisibles.length > 0) {
+    for (const fecha of fechasVisibles) {
+      for (const cita of citas) incluirIntervaloEnDia(cita.inicio, cita.fin, fecha, false);
+      for (const bloqueo of bloqueos) incluirIntervaloEnDia(bloqueo.inicio, bloqueo.fin, fecha, true);
+    }
+  } else {
+    for (const cita of citas) {
+      const fechaIni = fechaEnZona(new Date(cita.inicio), zona);
+      incluirIntervaloEnDia(cita.inicio, cita.fin, fechaIni, false);
+    }
+    for (const bloqueo of bloqueos) {
+      const fechaIni = fechaEnZona(new Date(bloqueo.inicio), zona);
+      incluirIntervaloEnDia(bloqueo.inicio, bloqueo.fin, fechaIni, true);
+    }
   }
 
   const inicioRedondeado = Math.max(0, Math.floor(minInicio / 60) * 60);
@@ -100,7 +148,6 @@ export function colocarEnRejilla(
 
   elementos.sort((a, b) => a.inicio - b.inicio || b.fin - a.fin || a.cita.folio - b.cita.folio);
 
-  // Agrupamos citas que se tocan en cadena (clústeres de solape) para repartir el ancho.
   const resultado: CitaEnRejilla[] = [];
   let indice = 0;
   while (indice < elementos.length) {
@@ -183,21 +230,11 @@ export function tramosFueraDeHorario(
   const rango = finMin - inicioMin;
   if (rango <= 0) return [];
 
-  const activos = horarios
-    .filter((t) => t.diaSemana === diaSemanaNum)
-    .map((t) => ({ inicio: Math.max(inicioMin, t.inicioMin), fin: Math.min(finMin, t.finMin) }))
-    .filter((t) => t.fin > t.inicio)
-    .sort((a, b) => a.inicio - b.inicio);
-
-  const fusionados: { inicio: number; fin: number }[] = [];
-  for (const tramo of activos) {
-    const ultimo = fusionados.at(-1);
-    if (ultimo && tramo.inicio <= ultimo.fin) {
-      ultimo.fin = Math.max(ultimo.fin, tramo.fin);
-    } else {
-      fusionados.push({ ...tramo });
-    }
-  }
+  const fusionados = fusionarIntervalos(
+    horarios
+      .filter((t) => t.diaSemana === diaSemanaNum)
+      .map((t) => ({ inicio: Math.max(inicioMin, t.inicioMin), fin: Math.min(finMin, t.finMin) })),
+  );
 
   const fuera: FranjaFueraHorario[] = [];
   let cursor = inicioMin;
@@ -221,4 +258,135 @@ export function tramosFueraDeHorario(
     });
   }
   return fuera;
+}
+
+/**
+ * Calcula los tramos libres reales de un profesional en un día (dentro de su horario laboral
+ * y sin citas activas ni bloqueos), divididos en bloques manejables cuya hora inicial es
+ * exactamente donde empieza el espacio disponible.
+ */
+export function tramosLibresEnRejilla(
+  horarios: readonly TramoHorario[],
+  diaSemanaNum: number,
+  citas: readonly CitaPanel[],
+  bloqueos: readonly Bloqueo[],
+  fecha: FechaLocal,
+  zona: string,
+  inicioMin: number,
+  finMin: number,
+): TramoLibreEnRejilla[] {
+  const rango = finMin - inicioMin;
+  if (rango <= 0) return [];
+
+  const laborales = fusionarIntervalos(
+    horarios
+      .filter((t) => t.diaSemana === diaSemanaNum)
+      .map((t) => ({ inicio: Math.max(inicioMin, t.inicioMin), fin: Math.min(finMin, t.finMin) })),
+  );
+  if (laborales.length === 0) return [];
+
+  const { inicio: inicioDia, fin: finDia } = limitesDelDia(fecha, zona);
+  const ocupadosCrudos: { inicio: number; fin: number }[] = [];
+
+  for (const cita of citas) {
+    if (cita.estado === 'CANCELADA') continue;
+    const iniInst = new Date(cita.inicio);
+    const finInst = new Date(cita.fin);
+    if (finInst <= inicioDia || iniInst >= finDia) continue;
+    ocupadosCrudos.push({
+      inicio: Math.max(inicioMin, minutosEnDia(cita.inicio, fecha, zona)),
+      fin: Math.min(finMin, minutosEnDia(cita.fin, fecha, zona)),
+    });
+  }
+
+  for (const bloqueo of bloqueos) {
+    const iniInst = new Date(bloqueo.inicio);
+    const finInst = new Date(bloqueo.fin);
+    if (finInst <= inicioDia || iniInst >= finDia) continue;
+    ocupadosCrudos.push({
+      inicio: Math.max(inicioMin, minutosEnDia(bloqueo.inicio, fecha, zona)),
+      fin: Math.min(finMin, minutosEnDia(bloqueo.fin, fecha, zona)),
+    });
+  }
+
+  const ocupados = fusionarIntervalos(ocupadosCrudos);
+
+  // Restamos cada intervalo ocupado de los tramos laborales.
+  const libres: { inicio: number; fin: number }[] = [];
+  for (const tramo of laborales) {
+    let cursor = tramo.inicio;
+    for (const o of ocupados) {
+      if (o.fin <= cursor) continue;
+      if (o.inicio >= tramo.fin) break;
+      if (o.inicio > cursor) {
+        libres.push({ inicio: cursor, fin: o.inicio });
+      }
+      cursor = Math.max(cursor, o.fin);
+    }
+    if (cursor < tramo.fin) {
+      libres.push({ inicio: cursor, fin: tramo.fin });
+    }
+  }
+
+  // Dividimos tramos largos en cortes de hora entera (conservando siempre el inicio exacto del hueco).
+  const salida: TramoLibreEnRejilla[] = [];
+  for (const hueco of libres) {
+    if (hueco.fin - hueco.inicio < 5) continue;
+    let cursor = hueco.inicio;
+    while (cursor < hueco.fin) {
+      const siguienteHora = Math.floor(cursor / 60) * 60 + 60;
+      const corte =
+        siguienteHora < hueco.fin && siguienteHora - cursor >= 15 && hueco.fin - siguienteHora >= 15
+          ? siguienteHora
+          : Math.min(hueco.fin, siguienteHora + 60 < hueco.fin ? siguienteHora + 60 : hueco.fin);
+      const finSeg = Math.min(hueco.fin, corte > cursor ? corte : hueco.fin);
+      salida.push({
+        inicioMin: cursor,
+        finMin: finSeg,
+        topPorc: porcentaje(cursor, inicioMin, finMin),
+        altoPorc: ((finSeg - cursor) / rango) * 100,
+      });
+      cursor = finSeg;
+    }
+  }
+
+  return salida;
+}
+
+/**
+ * Propone la hora inicial al abrir «Nueva cita»: el siguiente cuarto de hora si la fecha es hoy,
+ * o la primera hora de trabajo de esa fecha (o del horario general) si es otro día.
+ */
+export function horaInicialNuevaCita(
+  fecha: FechaLocal,
+  hoy: FechaLocal,
+  ahora: Date,
+  zona: string,
+  profesionales: readonly ProfesionalPanel[],
+): string {
+  if (fecha === hoy) {
+    const minAhora = minutosEnZona(ahora, zona);
+    const siguienteCuarto = Math.min(23 * 60 + 45, Math.ceil((minAhora + 1) / 15) * 15);
+    return minutosAHora(siguienteCuarto);
+  }
+  const dia = diaSemanaLocal(fecha);
+  const iniciosDia = profesionales.flatMap((p) =>
+    p.horarios.filter((h) => h.diaSemana === dia).map((h) => h.inicioMin),
+  );
+  if (iniciosDia.length > 0) {
+    return minutosAHora(Math.min(...iniciosDia));
+  }
+  const iniciosTodos = profesionales.flatMap((p) => p.horarios.map((h) => h.inicioMin));
+  if (iniciosTodos.length > 0) {
+    return minutosAHora(Math.min(...iniciosTodos));
+  }
+  return '09:00';
+}
+
+/** Etiqueta legible para un bloqueo en un día concreto («Todo el día» o rango de horas). */
+export function etiquetaHorarioBloqueo(bloqueo: Bloqueo, fecha: FechaLocal, zona: string): string {
+  const ini = minutosEnDia(bloqueo.inicio, fecha, zona);
+  const fin = minutosEnDia(bloqueo.fin, fecha, zona);
+  if (ini === 0 && fin === 1440) return 'Todo el día';
+  return `${minutosAHora(ini)} – ${minutosAHora(fin)}`;
 }

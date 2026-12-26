@@ -16,9 +16,13 @@ import { CampoArea, CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta, Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
 import { IconoMas } from '../../componentes/Iconos.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Admin.module.css';
+
+const CONTROLES_SERVICIO = ['nombre', 'descripcion', 'duracionMin', 'precioCentavos', 'orden'] as const;
 
 function DialogoServicio({
   servicio,
@@ -48,15 +52,15 @@ function DialogoServicio({
     mutationFn: (datos: Parameters<typeof api.admin.crearServicio>[0]) =>
       servicio ? api.admin.editarServicio(servicio.id, datos) : api.admin.crearServicio(datos),
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['panel', 'servicios'] });
-      void consultas.invalidateQueries({ queryKey: ['publico', 'servicios'] });
+      void invalidarPorCambio(consultas, 'servicio');
       notificar(servicio ? 'Servicio actualizado.' : 'Servicio creado.');
       alCerrar();
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErrores(err.campos);
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(err.campos, CONTROLES_SERVICIO);
+        setErrores(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudo guardar el servicio.');
@@ -76,8 +80,9 @@ function DialogoServicio({
     };
     const validacion = esquemaServicio.safeParse(entrada);
     if (!validacion.success) {
-      setErrores(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_SERVICIO);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
     setErrores({});

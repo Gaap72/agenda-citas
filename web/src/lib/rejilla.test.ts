@@ -1,24 +1,34 @@
-import type { Bloqueo, CitaPanel, TramoHorario } from '@agenda/compartido';
+import type { Bloqueo, CitaPanel, ProfesionalPanel, TramoHorario } from '@agenda/compartido';
 import { describe, expect, it } from 'vitest';
 import { minutosEnZona } from './fechas.ts';
 import {
   calcularLimitesRejilla,
   colocarBloqueosEnRejilla,
   colocarEnRejilla,
+  etiquetaHorarioBloqueo,
+  horaInicialNuevaCita,
   tramosFueraDeHorario,
+  tramosLibresEnRejilla,
 } from './rejilla.ts';
 
-function crearCita(id: string, folio: number, inicio: string, fin: string): CitaPanel {
+function crearCita(
+  id: string,
+  folio: number,
+  inicio: string,
+  fin: string,
+  estado: CitaPanel['estado'] = 'CONFIRMADA',
+): CitaPanel {
   return {
     id,
     folio,
-    estado: 'CONFIRMADA',
+    estado,
     origen: 'WEB',
     nombreReserva: 'Sofía Ejemplo',
     inicio,
     fin,
     precioCentavos: 28_000,
     notas: '',
+    notasInternas: '',
     creadaEn: '2026-05-01T12:00:00.000Z',
     servicio: { id: 'srv-1', nombre: 'Corte de cabello', duracionMin: 60 },
     profesional: { id: 'prof-1', nombre: 'Paola Canché', color: '#b03a6b' },
@@ -37,7 +47,6 @@ describe('colocación en la rejilla de agenda', () => {
       crearCita('c2', 2, '2026-05-12T18:30:00.000Z', '2026-05-12T19:15:00.000Z'),
     ];
 
-    // Rejilla de 08:00 (480) a 18:00 (1080) = 600 min
     const colocadas = colocarEnRejilla(citas, fecha, zona, 480, 1080);
     expect(colocadas).toHaveLength(2);
 
@@ -56,9 +65,9 @@ describe('colocación en la rejilla de agenda', () => {
 
   it('reparte en columnas paralelas cuando hay citas que se empalman', () => {
     const citas = [
-      crearCita('c1', 1, '2026-05-12T16:00:00.000Z', '2026-05-12T17:00:00.000Z'), // 10:00–11:00
-      crearCita('c2', 2, '2026-05-12T16:30:00.000Z', '2026-05-12T17:30:00.000Z'), // 10:30–11:30
-      crearCita('c3', 3, '2026-05-12T19:00:00.000Z', '2026-05-12T20:00:00.000Z'), // 13:00–14:00 (aislada)
+      crearCita('c1', 1, '2026-05-12T16:00:00.000Z', '2026-05-12T17:00:00.000Z'),
+      crearCita('c2', 2, '2026-05-12T16:30:00.000Z', '2026-05-12T17:30:00.000Z'),
+      crearCita('c3', 3, '2026-05-12T19:00:00.000Z', '2026-05-12T20:00:00.000Z'),
     ];
 
     const colocadas = colocarEnRejilla(citas, fecha, zona, 480, 1080);
@@ -77,7 +86,6 @@ describe('colocación en la rejilla de agenda', () => {
 
   it('respeta la zona horaria del negocio sin importar la zona del equipo', () => {
     const instante = '2026-05-12T16:00:00.000Z';
-    // 16:00 UTC son las 10:00 en Mérida (UTC-6) y las 18:00 en Madrid (UTC+2 en mayo)
     expect(minutosEnZona(instante, 'America/Merida')).toBe(10 * 60);
     expect(minutosEnZona(instante, 'Europe/Madrid')).toBe(18 * 60);
 
@@ -91,8 +99,8 @@ describe('colocación en la rejilla de agenda', () => {
 
   it('calcula franjas fuera de horario con descansos intermedios y días libres', () => {
     const horarios: TramoHorario[] = [
-      { diaSemana: 2, inicioMin: 600, finMin: 840 }, // 10:00–14:00
-      { diaSemana: 2, inicioMin: 960, finMin: 1200 }, // 16:00–20:00
+      { diaSemana: 2, inicioMin: 600, finMin: 840 },
+      { diaSemana: 2, inicioMin: 960, finMin: 1200 },
     ];
 
     const martes = tramosFueraDeHorario(horarios, 2, 480, 1260);
@@ -108,7 +116,34 @@ describe('colocación en la rejilla de agenda', () => {
     expect(domingo[0]!.altoPorc).toBe(100);
   });
 
-  it('recorta bloqueos de día completo a los límites de la rejilla y amplía límites si hay citas tempranas', () => {
+  it('amplía los límites para citas que cruzan medianoche y para bloqueos parciales fuera de horario', () => {
+    // Cita 23:30–00:15 en Mérida (2026-05-13T05:30Z a 2026-05-13T06:15Z)
+    const citaMedianoche = crearCita('c-med', 10, '2026-05-13T05:30:00.000Z', '2026-05-13T06:15:00.000Z');
+    const limitesDia1 = calcularLimitesRejilla([citaMedianoche], [], zona, [], [fecha]);
+    expect(limitesDia1.finMin).toBe(1440);
+
+    const colocadasDia1 = colocarEnRejilla([citaMedianoche], fecha, zona, limitesDia1.inicioMin, limitesDia1.finMin);
+    expect(colocadasDia1).toHaveLength(1);
+    expect(colocadasDia1[0]!.inicioMin).toBe(23 * 60 + 30);
+    expect(colocadasDia1[0]!.finMin).toBe(1440);
+
+    // En el día siguiente se amplía el inicio hasta las 00:00 para mostrar el tramo 00:00–00:15
+    const limitesDia2 = calcularLimitesRejilla([citaMedianoche], [], zona, [], ['2026-05-13']);
+    expect(limitesDia2.inicioMin).toBe(0);
+
+    // Bloqueo parcial nocturno (20:30–21:30 Mérida) sí amplía la rejilla hasta 22:00
+    const bloqueoNocturno: Bloqueo = {
+      id: 'b-noche',
+      profesionalId: null,
+      inicio: '2026-05-13T02:30:00.000Z',
+      fin: '2026-05-13T03:30:00.000Z',
+      motivo: 'Limpieza',
+    };
+    const limitesConBloqueo = calcularLimitesRejilla([], [], zona, [bloqueoNocturno], [fecha]);
+    expect(limitesConBloqueo.finMin).toBe(22 * 60);
+  });
+
+  it('recorta bloqueos de día completo a los límites de la rejilla y los etiqueta como «Todo el día»', () => {
     const bloqueo: Bloqueo = {
       id: 'b1',
       profesionalId: null,
@@ -116,14 +151,69 @@ describe('colocación en la rejilla de agenda', () => {
       fin: '2026-05-13T06:00:00.000Z', // 24:00 Mérida
       motivo: 'Mantenimiento',
     };
+    const limites = calcularLimitesRejilla([], [], zona, [bloqueo], [fecha]);
+    expect(limites.inicioMin).toBe(480);
+    expect(limites.finMin).toBe(1200);
+
     const bloqueosCol = colocarBloqueosEnRejilla([bloqueo], fecha, zona, 480, 1200);
     expect(bloqueosCol).toHaveLength(1);
     expect(bloqueosCol[0]!.topPorc).toBe(0);
     expect(bloqueosCol[0]!.altoPorc).toBe(100);
+    expect(etiquetaHorarioBloqueo(bloqueo, fecha, zona)).toBe('Todo el día');
 
-    const citaTemprana = crearCita('c-temprana', 9, '2026-05-12T12:30:00.000Z', '2026-05-12T13:30:00.000Z'); // 06:30–07:30
-    const limites = calcularLimitesRejilla([citaTemprana], [], zona);
-    expect(limites.inicioMin).toBe(360); // 06:00
-    expect(limites.finMin).toBe(1200); // 20:00
+    const citaTemprana = crearCita('c-temprana', 9, '2026-05-12T12:30:00.000Z', '2026-05-12T13:30:00.000Z');
+    const limitesTempranos = calcularLimitesRejilla([citaTemprana], [], zona);
+    expect(limitesTempranos.inicioMin).toBe(360);
+    expect(limitesTempranos.finMin).toBe(1200);
+  });
+
+  it('calcula solo tramos libres reales proponiendo la hora exacta de inicio y deja libre el hueco de citas canceladas', () => {
+    const horarios: TramoHorario[] = [
+      { diaSemana: 2, inicioMin: 600, finMin: 840 }, // 10:00–14:00
+    ];
+    // Cita activa 10:00–10:45 y cita cancelada 12:00–13:00
+    const citas = [
+      crearCita('c-act', 1, '2026-05-12T16:00:00.000Z', '2026-05-12T16:45:00.000Z', 'CONFIRMADA'),
+      crearCita('c-can', 2, '2026-05-12T18:00:00.000Z', '2026-05-12T19:00:00.000Z', 'CANCELADA'),
+    ];
+    // Bloqueo 13:00–14:00
+    const bloqueos: Bloqueo[] = [
+      {
+        id: 'b-comida',
+        profesionalId: 'prof-1',
+        inicio: '2026-05-12T19:00:00.000Z',
+        fin: '2026-05-12T20:00:00.000Z',
+        motivo: 'Comida',
+      },
+    ];
+
+    const libres = tramosLibresEnRejilla(horarios, 2, citas, bloqueos, fecha, zona, 480, 1200);
+    // Primer tramo libre debe iniciar exactamente a las 10:45 (645), nunca a las 10:00 (ocupada) ni 08:00 (fuera de horario)
+    expect(libres[0]!.inicioMin).toBe(645);
+    expect(libres[0]!.finMin).toBe(660);
+    // Las 12:00–13:00 (cita cancelada) siguen disponibles; 13:00–14:00 (bloqueo) no aparece
+    expect(libres.some((t) => t.inicioMin === 720 && t.finMin === 780)).toBe(true);
+    expect(libres.some((t) => t.inicioMin >= 780)).toBe(false);
+  });
+
+  it('propone el siguiente cuarto de hora si es hoy y la primera hora laboral si es otro día', () => {
+    const prof: ProfesionalPanel = {
+      id: 'p1',
+      nombre: 'Paola',
+      color: '#b03a6b',
+      activo: true,
+      orden: 0,
+      servicioIds: [],
+      horarios: [
+        { diaSemana: 2, inicioMin: 600, finMin: 840 }, // martes 10:00
+        { diaSemana: 6, inicioMin: 540, finMin: 900 }, // sábado 09:00
+      ],
+    };
+
+    // Hoy 13:02 en Mérida (19:02 UTC) -> 13:15
+    const ahora = new Date('2026-05-12T19:02:00.000Z');
+    expect(horaInicialNuevaCita('2026-05-12', '2026-05-12', ahora, zona, [prof])).toBe('13:15');
+    // Otro día (sábado 2026-05-16) -> 09:00
+    expect(horaInicialNuevaCita('2026-05-16', '2026-05-12', ahora, zona, [prof])).toBe('09:00');
   });
 });

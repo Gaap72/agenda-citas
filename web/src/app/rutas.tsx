@@ -1,15 +1,17 @@
 import { Suspense, lazy } from 'react';
-import type { ReactNode } from 'react';
-import { Link, Navigate, Outlet } from 'react-router';
+import type { MouseEvent, ReactNode } from 'react';
+import { Link, Navigate, Outlet, isRouteErrorResponse, useRouteError } from 'react-router';
 import type { RouteObject } from 'react-router';
-import { Esqueleto, EstadoVacio } from '../componentes/Estados.tsx';
+import { Esqueleto, EstadoError, EstadoVacio } from '../componentes/Estados.tsx';
 import { FranjaDemo } from '../componentes/FranjaDemo.tsx';
 import { usarTituloPagina } from '../lib/titulo.ts';
 import { MarcoPublico } from '../publico/MarcoPublico.tsx';
-import { PaginaCitaPublica } from '../publico/PaginaCitaPublica.tsx';
 import { PaginaReservar } from '../publico/PaginaReservar.tsx';
 
-// El panel se carga bajo demanda para que quienes solo reservan no descarguen su código.
+// El panel y la vista de cita se cargan bajo demanda para mantener ligero el paquete inicial.
+const PaginaCitaPublica = lazy(() =>
+  import('../publico/PaginaCitaPublica.tsx').then((m) => ({ default: m.PaginaCitaPublica })),
+);
 const PaginaEntrar = lazy(() =>
   import('../panel/PaginaEntrar.tsx').then((m) => ({ default: m.PaginaEntrar })),
 );
@@ -63,14 +65,52 @@ function EsperaDiferida({ children }: { children: ReactNode }) {
 }
 
 function MarcoRaiz() {
+  function irAlContenido(evento: MouseEvent<HTMLAnchorElement>) {
+    evento.preventDefault();
+    const principal = document.getElementById('contenido-principal');
+    if (principal) {
+      principal.focus();
+      if (typeof principal.scrollIntoView === 'function') {
+        principal.scrollIntoView();
+      }
+    }
+  }
+
   return (
     <>
-      <a href="#contenido-principal" className="enlace-saltar">
+      <a href="#contenido-principal" className="enlace-saltar" onClick={irAlContenido}>
         Ir al contenido principal
       </a>
       <FranjaDemo />
       <Outlet />
     </>
+  );
+}
+
+function PantallaError() {
+  const error = useRouteError();
+  usarTituloPagina('Ocurrió un problema');
+
+  let mensaje = 'No pudimos mostrar esta pantalla. Si acabamos de actualizar el sitio, recarga la página.';
+  if (isRouteErrorResponse(error) && error.status === 404) {
+    mensaje = 'La dirección que abriste no existe o cambió de lugar.';
+  }
+
+  return (
+    <MarcoPublico>
+      <div style={{ display: 'grid', gap: '1rem' }}>
+        <EstadoError
+          titulo="Algo salió mal al cargar esta página"
+          mensaje={mensaje}
+          alReintentar={() => window.location.reload()}
+        />
+        <div>
+          <Link to="/" style={{ fontWeight: 600 }}>
+            Volver al inicio
+          </Link>
+        </div>
+      </div>
+    </MarcoPublico>
   );
 }
 
@@ -96,9 +136,17 @@ export function crearRutas(): RouteObject[] {
     {
       path: '/',
       element: <MarcoRaiz />,
+      errorElement: <PantallaError />,
       children: [
         { index: true, element: <PaginaReservar /> },
-        { path: 'cita/:token', element: <PaginaCitaPublica /> },
+        {
+          path: 'cita/:token',
+          element: (
+            <EsperaDiferida>
+              <PaginaCitaPublica />
+            </EsperaDiferida>
+          ),
+        },
         {
           path: 'entrar',
           element: (

@@ -67,6 +67,9 @@ const esquemaEnv = z.object({
     .default(0),
   COOKIE_SEGURA: booleanoEnv,
   MODO_DEMO: booleanoEnv,
+}).refine((d) => d.NODE_ENV !== 'production' || Boolean(d.ORIGEN_PUBLICO || d.RENDER_EXTERNAL_URL), {
+  path: ['ORIGEN_PUBLICO'],
+  message: 'En producción debes definir ORIGEN_PUBLICO o RENDER_EXTERNAL_URL',
 });
 
 export const LIMITES_POR_DEFECTO: Config['limites'] = {

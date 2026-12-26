@@ -1,3 +1,4 @@
+import { textoBusquedaCliente } from '@agenda/compartido';
 import type { Express } from 'express';
 import request from 'supertest';
 import { inject } from 'vitest';
@@ -189,12 +190,14 @@ export async function crearCliente(
   prisma: Bd,
   datos: { nombre: string; telefono: string; correo?: string | null; notas?: string },
 ) {
+  const correo = datos.correo ?? null;
   return prisma.cliente.create({
     data: {
       nombre: datos.nombre,
       telefono: datos.telefono,
-      correo: datos.correo ?? null,
+      correo,
       notas: datos.notas ?? '',
+      busqueda: textoBusquedaCliente({ nombre: datos.nombre, telefono: datos.telefono, correo }),
     },
   });
 }
@@ -212,6 +215,7 @@ export async function crearCitaBd(
     estado?: 'CONFIRMADA' | 'ATENDIDA' | 'NO_ASISTIO' | 'CANCELADA';
     origen?: 'WEB' | 'PANEL';
     notas?: string;
+    notasInternas?: string;
   },
 ) {
   const token = generarToken();
@@ -228,6 +232,7 @@ export async function crearCitaBd(
       origen: datos.origen ?? 'WEB',
       tokenHash: hashToken(token),
       notas: datos.notas ?? '',
+      notasInternas: datos.notasInternas ?? '',
     },
   });
   return { cita, token };

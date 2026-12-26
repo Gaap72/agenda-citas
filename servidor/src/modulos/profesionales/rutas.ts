@@ -13,7 +13,8 @@ export function crearRutasProfesionalesPanel(prisma: Bd, reloj: Reloj): Router {
   router.use(requiereSesion);
 
   router.get('/', async (_req, res) => {
-    res.json(await servicio.listar());
+    const usuario = obtenerUsuarioActual(res);
+    res.json(await servicio.listar(usuario));
   });
 
   return router;

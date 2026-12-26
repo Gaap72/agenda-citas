@@ -1,10 +1,13 @@
 import {
+  ACCIONES,
   camposConError,
   crearSemilla,
   esquemaNegocio,
-  fechaEnZona,
+  limitesDelDia,
+  seSolapan,
 } from '@agenda/compartido';
 import type {
+  Accion,
   AgendaProfesional,
   Bloqueo,
   CitaPanel,
@@ -19,13 +22,17 @@ import type {
   UsuarioSesion,
   Validado,
 } from '@agenda/compartido';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { ErrorApi } from '../api.ts';
 
 export const CLAVE_ALMACEN = 'agenda-demo-v1';
 export const MAX_AUDITORIA = 200;
 const VIGENCIA_SEMILLA_MS = 3 * 86_400_000;
+const DURACION_SESION_MS = 7 * 86_400_000;
 const RETARDO_DEFECTO_MS = 150;
+
+const ACCIONES_VALIDAS = new Set<string>(ACCIONES);
+const esquemaUuid = z.uuid('Identificador no válido');
 
 export type AlmacenDemo = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -33,6 +40,11 @@ export interface OpcionesApiDemo {
   almacen?: AlmacenDemo;
   ahora?: () => Date;
   retardoMs?: number;
+  /**
+   * Si es true, esta instancia guarda su propia cookie de sesión en memoria en lugar de compartirla
+   * con otras pestañas del mismo almacenamiento (útil para simular navegadores independientes).
+   */
+  sesionAislada?: boolean;
 }
 
 export interface ClienteGuardado {
@@ -58,6 +70,7 @@ export interface CitaGuardada {
   origen: 'WEB' | 'PANEL';
   token: string;
   notas: string;
+  notasInternas: string;
   creadaEn: string;
   canceladaEn: string | null;
 }
@@ -74,12 +87,20 @@ export interface UsuarioGuardado {
   rol: Rol;
   activo: boolean;
   profesionalId: string | null;
+  creadoEn: string;
+}
+
+export interface SesionGuardada {
+  token: string;
+  usuarioId: string;
+  expiraEn: string;
 }
 
 export interface EstadoDemo {
   version: 1;
   semillaCreadaEn: string;
-  sesionUsuarioId: string | null;
+  sesionActual: string | null;
+  sesiones: SesionGuardada[];
   siguienteFolio: number;
   negocio: NegocioCompleto;
   servicios: ServicioPanel[];
@@ -91,9 +112,14 @@ export interface EstadoDemo {
   auditoria: EntradaAuditoria[];
 }
 
+export interface ControlSesion {
+  token(): string | null;
+  establecer(token: string | null): void;
+}
+
 export interface ContextoDemo {
-  leer<T>(fn: (estado: EstadoDemo, ahora: Date) => T): Promise<T>;
-  mutar<T>(fn: (estado: EstadoDemo, ahora: Date) => T): Promise<T>;
+  leer<T>(fn: (estado: EstadoDemo, ahora: Date, tokenSesion: string | null) => T): Promise<T>;
+  mutar<T>(fn: (estado: EstadoDemo, ahora: Date, sesion: ControlSesion) => T): Promise<T>;
   reiniciar(): Promise<void>;
 }
 
@@ -125,7 +151,15 @@ export function nuevoToken(): string {
 export function validar<T extends z.ZodType>(esquema: T, datos: unknown): Validado<T> {
   const resultado = esquema.safeParse(datos);
   if (!resultado.success) {
-    throw new ErrorApi('DATOS_NO_VALIDOS', 'Revisa los datos ingresados', camposConError(resultado.error));
+    throw new ErrorApi('DATOS_NO_VALIDOS', 'Revisa los datos enviados', camposConError(resultado.error));
+  }
+  return resultado.data;
+}
+
+export function validarUuid(valor: string, nombre = 'id'): string {
+  const resultado = esquemaUuid.safeParse(valor);
+  if (!resultado.success) {
+    throw new ErrorApi('DATOS_NO_VALIDOS', 'Revisa los datos enviados', { [nombre]: 'Identificador no válido' });
   }
   return resultado.data;
 }
@@ -138,12 +172,15 @@ function esEstadoValido(valor: unknown): valor is EstadoDemo {
   if (!esObjeto(valor)) return false;
   if (valor.version !== 1) return false;
   if (typeof valor.semillaCreadaEn !== 'string' || Number.isNaN(Date.parse(valor.semillaCreadaEn))) return false;
-  if (valor.sesionUsuarioId !== null && typeof valor.sesionUsuarioId !== 'string') return false;
-  if (typeof valor.siguienteFolio !== 'number' || !Number.isInteger(valor.siguienteFolio) || valor.siguienteFolio < 1) return false;
+  if (valor.sesionActual !== null && typeof valor.sesionActual !== 'string') return false;
+  if (typeof valor.siguienteFolio !== 'number' || !Number.isInteger(valor.siguienteFolio) || valor.siguienteFolio < 1) {
+    return false;
+  }
   if (!esquemaNegocio.safeParse(valor.negocio).success) return false;
 
-  const { servicios, profesionales, clientes, citas, bloqueos, usuarios, auditoria } = valor;
+  const { sesiones, servicios, profesionales, clientes, citas, bloqueos, usuarios, auditoria } = valor;
   if (
+    !Array.isArray(sesiones) ||
     !Array.isArray(servicios) ||
     !Array.isArray(profesionales) ||
     !Array.isArray(clientes) ||
@@ -156,6 +193,14 @@ function esEstadoValido(valor: unknown): valor is EstadoDemo {
   }
 
   return (
+    sesiones.every(
+      (s) =>
+        esObjeto(s) &&
+        typeof s.token === 'string' &&
+        typeof s.usuarioId === 'string' &&
+        typeof s.expiraEn === 'string' &&
+        !Number.isNaN(Date.parse(s.expiraEn)),
+    ) &&
     servicios.every((s) => esObjeto(s) && typeof s.id === 'string' && typeof s.nombre === 'string') &&
     profesionales.every(
       (p) => esObjeto(p) && typeof p.id === 'string' && Array.isArray(p.servicioIds) && Array.isArray(p.horarios),
@@ -167,6 +212,8 @@ function esEstadoValido(valor: unknown): valor is EstadoDemo {
         typeof c.id === 'string' &&
         typeof c.folio === 'number' &&
         typeof c.token === 'string' &&
+        typeof c.notas === 'string' &&
+        typeof c.notasInternas === 'string' &&
         typeof c.inicio === 'string' &&
         !Number.isNaN(Date.parse(c.inicio)) &&
         typeof c.fin === 'string' &&
@@ -182,9 +229,23 @@ function esEstadoValido(valor: unknown): valor is EstadoDemo {
         !Number.isNaN(Date.parse(b.fin)),
     ) &&
     usuarios.every(
-      (u) => esObjeto(u) && typeof u.id === 'string' && typeof u.correo === 'string' && typeof u.clave === 'string',
+      (u) =>
+        esObjeto(u) &&
+        typeof u.id === 'string' &&
+        typeof u.correo === 'string' &&
+        typeof u.clave === 'string' &&
+        typeof u.creadoEn === 'string' &&
+        !Number.isNaN(Date.parse(u.creadoEn)),
     ) &&
-    auditoria.every((a) => esObjeto(a) && typeof a.id === 'string' && typeof a.accion === 'string')
+    auditoria.every(
+      (a) =>
+        esObjeto(a) &&
+        typeof a.id === 'string' &&
+        typeof a.accion === 'string' &&
+        ACCIONES_VALIDAS.has(a.accion) &&
+        typeof a.entidadId === 'string' &&
+        typeof a.asunto === 'string',
+    )
   );
 }
 
@@ -218,6 +279,7 @@ function crearEstadoInicial(ahora: Date): EstadoDemo {
     origen: c.origen,
     token: `demo-cita-${String(indice + 1).padStart(4, '0')}`,
     notas: c.notas,
+    notasInternas: '',
     creadaEn: c.creadaEn.toISOString(),
     canceladaEn: c.estado === 'CANCELADA' ? c.creadaEn.toISOString() : null,
   }));
@@ -238,12 +300,14 @@ function crearEstadoInicial(ahora: Date): EstadoDemo {
     rol: u.rol,
     activo: true,
     profesionalId: u.profesionalId,
+    creadoEn: ahora.toISOString(),
   }));
 
   return {
     version: 1,
     semillaCreadaEn: ahora.toISOString(),
-    sesionUsuarioId: null,
+    sesionActual: null,
+    sesiones: [],
     siguienteFolio: citas.length + 1,
     negocio: clonar(semilla.negocio),
     servicios: clonar(semilla.servicios),
@@ -269,10 +333,12 @@ export function crearContexto(opciones?: OpcionesApiDemo): ContextoDemo {
   const ahoraFn = opciones?.ahora ?? (() => new Date());
   const retardoMs = opciones?.retardoMs ?? RETARDO_DEFECTO_MS;
   const almacen = opciones?.almacen ?? obtenerAlmacenPorDefecto();
+  const sesionAislada = opciones?.sesionAislada ?? false;
 
   let memoria: EstadoDemo | null = null;
   let soloMemoria = false;
   let ultimoTextoAlmacen: string | null = null;
+  let tokenAislado: string | null = null;
 
   const esperar = (): Promise<void> =>
     retardoMs > 0 ? new Promise((resolver) => setTimeout(resolver, retardoMs)) : Promise.resolve();
@@ -339,25 +405,41 @@ export function crearContexto(opciones?: OpcionesApiDemo): ContextoDemo {
   };
 
   return {
-    async leer<T>(fn: (estado: EstadoDemo, ahora: Date) => T): Promise<T> {
+    async leer<T>(fn: (estado: EstadoDemo, ahora: Date, tokenSesion: string | null) => T): Promise<T> {
       await esperar();
       const ahora = ahoraFn();
       const estado = cargar(ahora);
-      return clonar(fn(estado, ahora));
+      const token = sesionAislada ? tokenAislado : estado.sesionActual;
+      return clonar(fn(estado, ahora, token));
     },
 
-    async mutar<T>(fn: (estado: EstadoDemo, ahora: Date) => T): Promise<T> {
+    async mutar<T>(fn: (estado: EstadoDemo, ahora: Date, sesion: ControlSesion) => T): Promise<T> {
       await esperar();
       const ahora = ahoraFn();
       const borrador = cargar(ahora);
-      const resultado = fn(borrador, ahora);
+      let pendienteAislado = tokenAislado;
+      const control: ControlSesion = {
+        token: () => (sesionAislada ? pendienteAislado : borrador.sesionActual),
+        establecer: (nuevo) => {
+          if (sesionAislada) {
+            pendienteAislado = nuevo;
+          } else {
+            borrador.sesionActual = nuevo;
+          }
+        },
+      };
+      const resultado = fn(borrador, ahora, control);
       guardar(borrador);
+      if (sesionAislada) {
+        tokenAislado = pendienteAislado;
+      }
       return clonar(resultado);
     },
 
     async reiniciar(): Promise<void> {
       await esperar();
       const ahora = ahoraFn();
+      tokenAislado = null;
       if (almacen) {
         try {
           almacen.removeItem(CLAVE_ALMACEN);
@@ -372,15 +454,41 @@ export function crearContexto(opciones?: OpcionesApiDemo): ContextoDemo {
   };
 }
 
+export function crearSesionGuardada(usuarioId: string, ahora: Date): SesionGuardada {
+  return {
+    token: nuevoToken(),
+    usuarioId,
+    expiraEn: new Date(ahora.getTime() + DURACION_SESION_MS).toISOString(),
+  };
+}
+
+export function obtenerUsuarioDeSesion(
+  estado: EstadoDemo,
+  ahora: Date,
+  tokenSesion: string | null,
+): UsuarioGuardado | null {
+  if (!tokenSesion) return null;
+  const sesion = estado.sesiones.find((s) => s.token === tokenSesion);
+  if (!sesion || Date.parse(sesion.expiraEn) <= ahora.getTime()) return null;
+  const usuario = estado.usuarios.find((u) => u.id === sesion.usuarioId && u.activo);
+  return usuario ?? null;
+}
+
+export function cerrarSesionesDeUsuario(estado: EstadoDemo, usuarioId: string): void {
+  estado.sesiones = estado.sesiones.filter((s) => s.usuarioId !== usuarioId);
+  if (estado.sesionActual && !estado.sesiones.some((s) => s.token === estado.sesionActual)) {
+    estado.sesionActual = null;
+  }
+}
+
 export function registrarAuditoria(
   estado: EstadoDemo,
   entrada: {
     fecha: Date;
     usuario: UsuarioGuardado | null;
-    accion: string;
-    entidad: string;
+    accion: Accion;
     entidadId: string;
-    detalle: Record<string, unknown>;
+    asunto: string;
   },
 ): void {
   const registro: EntradaAuditoria = {
@@ -388,9 +496,8 @@ export function registrarAuditoria(
     fecha: entrada.fecha.toISOString(),
     usuario: entrada.usuario ? entrada.usuario.nombre : null,
     accion: entrada.accion,
-    entidad: entrada.entidad,
     entidadId: entrada.entidadId,
-    detalle: clonar(entrada.detalle),
+    asunto: entrada.asunto,
   };
   estado.auditoria.unshift(registro);
   if (estado.auditoria.length > MAX_AUDITORIA) {
@@ -398,21 +505,18 @@ export function registrarAuditoria(
   }
 }
 
-export function requerirSesion(estado: EstadoDemo): UsuarioGuardado {
-  if (!estado.sesionUsuarioId) {
-    throw new ErrorApi('SIN_SESION', 'Inicia sesión para continuar');
-  }
-  const usuario = estado.usuarios.find((u) => u.id === estado.sesionUsuarioId && u.activo);
+export function requerirSesion(estado: EstadoDemo, ahora: Date, tokenSesion: string | null): UsuarioGuardado {
+  const usuario = obtenerUsuarioDeSesion(estado, ahora, tokenSesion);
   if (!usuario) {
-    throw new ErrorApi('SIN_SESION', 'Tu sesión ya no es válida');
+    throw new ErrorApi('SIN_SESION', 'Inicia sesión para continuar');
   }
   return usuario;
 }
 
-export function requerirAdmin(estado: EstadoDemo): UsuarioGuardado {
-  const usuario = requerirSesion(estado);
+export function requerirAdmin(estado: EstadoDemo, ahora: Date, tokenSesion: string | null): UsuarioGuardado {
+  const usuario = requerirSesion(estado, ahora, tokenSesion);
   if (usuario.rol !== 'ADMIN') {
-    throw new ErrorApi('SIN_PERMISO', 'No tienes permiso para realizar esta acción');
+    throw new ErrorApi('SIN_PERMISO', 'Solo un administrador puede realizar esta acción');
   }
   return usuario;
 }
@@ -482,6 +586,7 @@ export function aCitaPanel(estado: EstadoDemo, cita: CitaGuardada): CitaPanel {
     fin: cita.fin,
     precioCentavos: cita.precioCentavos,
     notas: cita.notas,
+    notasInternas: cita.notasInternas,
     creadaEn: cita.creadaEn,
     servicio: {
       id: cita.servicioId,
@@ -528,10 +633,11 @@ export function obtenerCierres(estado: EstadoDemo): { inicio: Date; fin: Date }[
 }
 
 export function contarCitasPorDia(estado: EstadoDemo, fecha: string, excluirCitaId?: string): Map<string, number> {
+  const rangoDia = limitesDelDia(fecha, estado.negocio.zonaHoraria);
   const conteo = new Map<string, number>();
   for (const cita of estado.citas) {
     if (cita.id === excluirCitaId || cita.estado === 'CANCELADA') continue;
-    if (fechaEnZona(new Date(cita.inicio), estado.negocio.zonaHoraria) !== fecha) continue;
+    if (!seSolapan({ inicio: new Date(cita.inicio), fin: new Date(cita.fin) }, rangoDia)) continue;
     conteo.set(cita.profesionalId, (conteo.get(cita.profesionalId) ?? 0) + 1);
   }
   return conteo;

@@ -15,7 +15,6 @@
   font-size: var(--tam-sm);
   font-weight: 600;
   color: var(--color-texto);
-  text-transform: capitalize;
   text-align: center;
 }
 
@@ -68,7 +67,6 @@
 
 .diaSemana {
   font-size: var(--tam-xs);
-  text-transform: capitalize;
 }
 
 .diaNumero {

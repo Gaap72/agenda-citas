@@ -67,12 +67,13 @@
 }
 
 .peligro:hover:not(:disabled) {
-  background: var(--color-error);
-  color: #ffffff;
+  background: var(--color-peligro-hover-fondo);
+  color: var(--color-peligro-hover-texto);
+  border-color: var(--color-peligro-hover-fondo);
 }
 
 .compacto {
-  min-height: 36px;
+  min-height: var(--tactil-min);
   padding: 0 var(--esp-3);
 }
 

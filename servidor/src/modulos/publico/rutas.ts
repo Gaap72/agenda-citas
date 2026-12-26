@@ -1,14 +1,25 @@
-import { esquemaDisponibilidad, esquemaReprogramar, esquemaReservar } from '@agenda/compartido';
+import {
+  esquemaDisponibilidad,
+  esquemaDisponibilidadCambio,
+  esquemaReprogramar,
+  esquemaReservar,
+} from '@agenda/compartido';
 import { Router } from 'express';
 import type { Bd } from '../../bd.ts';
+import type { Config } from '../../config.ts';
 import type { Limitadores } from '../../middlewares/limites.ts';
 import { leerParametro, validarConsulta, validarCuerpo } from '../../middlewares/validar.ts';
 import type { Reloj } from '../../tipos.ts';
 import { crearServicioPublico } from './servicio.ts';
 
-export function crearRutasPublico(prisma: Bd, reloj: Reloj, limites: Limitadores): Router {
+export function crearRutasPublico(
+  prisma: Bd,
+  config: Config,
+  reloj: Reloj,
+  limites: Limitadores,
+): Router {
   const router = Router();
-  const servicio = crearServicioPublico(prisma, reloj);
+  const servicio = crearServicioPublico(prisma, reloj, config.modoDemo);
 
   router.use(limites.publico);
 
@@ -32,6 +43,11 @@ export function crearRutasPublico(prisma: Bd, reloj: Reloj, limites: Limitadores
 
   router.get('/citas/:token', async (req, res) => {
     res.json(await servicio.citaPorToken(leerParametro(req.params.token)));
+  });
+
+  router.get('/citas/:token/disponibilidad', async (req, res) => {
+    const consulta = validarConsulta(esquemaDisponibilidadCambio, req.query);
+    res.json(await servicio.disponibilidadCambio(leerParametro(req.params.token), consulta));
   });
 
   router.post('/citas/:token/cancelar', async (req, res) => {

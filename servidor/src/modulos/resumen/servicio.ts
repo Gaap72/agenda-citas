@@ -85,7 +85,7 @@ export function crearServicioResumen(prisma: Bd) {
       const filtroProfesionalId =
         usuario.rol === 'EMPLEADO' ? usuario.profesionalId! : rango.profesionalId;
 
-      const [citas, profesionales, bloqueos] = await Promise.all([
+      const [citas, bloqueos] = await Promise.all([
         prisma.cita.findMany({
           where: {
             ...(filtroProfesionalId ? { profesionalId: filtroProfesionalId } : {}),
@@ -96,16 +96,10 @@ export function crearServicioResumen(prisma: Bd) {
             inicio: true,
             fin: true,
             precioCentavos: true,
+            profesionalId: true,
             servicioId: true,
             servicio: { select: { nombre: true } },
           },
-        }),
-        prisma.profesional.findMany({
-          where: {
-            activo: true,
-            ...(filtroProfesionalId ? { id: filtroProfesionalId } : {}),
-          },
-          select: { id: true, horarios: true },
         }),
         prisma.bloqueo.findMany({
           where: {
@@ -118,6 +112,18 @@ export function crearServicioResumen(prisma: Bd) {
           select: { profesionalId: true, inicio: true, fin: true },
         }),
       ]);
+
+      const profIdsConCitas = [...new Set(citas.filter((c) => c.estado !== 'CANCELADA').map((c) => c.profesionalId))];
+
+      // El denominador incluye a los profesionales activos y a los inactivos que tuvieron citas en el
+      // periodo, para que ambos lados de la ocupación correspondan al mismo conjunto de profesionales.
+      const profesionales = await prisma.profesional.findMany({
+        where: {
+          ...(filtroProfesionalId ? { id: filtroProfesionalId } : {}),
+          OR: [{ activo: true }, ...(profIdsConCitas.length > 0 ? [{ id: { in: profIdsConCitas } }] : [])],
+        },
+        select: { id: true, horarios: true },
+      });
 
       const conteoEstados: Record<EstadoCita, number> = {
         CONFIRMADA: 0,
@@ -206,7 +212,7 @@ export function crearServicioResumen(prisma: Bd) {
         tasaAusencias,
         porDia: fechas.map((fecha) => ({ fecha, citas: citasPorDia.get(fecha) ?? 0 })),
         porServicio: [...porServicioMapa.values()].sort(
-          (a, b) => b.citas - a.citas || b.ingresosCentavos - a.ingresosCentavos || a.nombre.localeCompare(b.nombre, 'es'),
+          (a, b) => b.citas - a.citas || a.nombre.localeCompare(b.nombre, 'es'),
         ),
       };
     },

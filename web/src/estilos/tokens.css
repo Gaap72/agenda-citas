@@ -15,7 +15,7 @@
   /* Texto */
   --color-texto: #1b221e;
   --color-texto-suave: #4f5853;
-  --color-texto-tenue: #68706b;
+  --color-texto-tenue: #5c6560;
 
   /* Acento principal (flor de flamboyán) */
   --color-acento: #b83227;
@@ -23,6 +23,10 @@
   --color-acento-activo: #7c1e16;
   --color-acento-suave: #fceee9;
   --color-acento-texto: #ffffff;
+
+  /* Enlaces (contraste AA garantizado en modo claro y oscuro) */
+  --color-enlace: #b83227;
+  --color-enlace-hover: #8f2219;
 
   /* Estructura (hoja de flamboyán) */
   --color-hoja: #1e4d3b;
@@ -46,11 +50,13 @@
   --estado-ausente-fondo: #fdf2e4;
   --estado-ausente-texto: #7d4307;
   --estado-cancelada-fondo: #efeeec;
-  --estado-cancelada-texto: #525654;
+  --estado-cancelada-texto: #4c524f;
 
   /* Alertas */
   --color-error: #a62019;
   --color-error-fondo: #fdeceb;
+  --color-peligro-hover-fondo: #a62019;
+  --color-peligro-hover-texto: #ffffff;
   --color-exito: #175c3e;
   --color-exito-fondo: #e6f5ee;
   --color-aviso: #804708;
@@ -114,13 +120,16 @@
 
     --color-texto: #eef2ef;
     --color-texto-suave: #b4bfb9;
-    --color-texto-tenue: #8d9a93;
+    --color-texto-tenue: #95a39b;
 
     --color-acento: #cf4234;
-    --color-acento-hover: #df5445;
-    --color-acento-activo: #b43225;
+    --color-acento-hover: #b83427;
+    --color-acento-activo: #9e291e;
     --color-acento-suave: #361d1a;
     --color-acento-texto: #ffffff;
+
+    --color-enlace: #f48c80;
+    --color-enlace-hover: #ffb0a6;
 
     --color-hoja: #27634c;
     --color-hoja-hover: #327a5e;
@@ -141,10 +150,12 @@
     --estado-ausente-fondo: #3a2710;
     --estado-ausente-texto: #f1be7b;
     --estado-cancelada-fondo: #2a2f2d;
-    --estado-cancelada-texto: #b8c0bc;
+    --estado-cancelada-texto: #c4ccc8;
 
     --color-error: #f28b82;
     --color-error-fondo: #3a1a18;
+    --color-peligro-hover-fondo: #c53028;
+    --color-peligro-hover-texto: #ffffff;
     --color-exito: #82d4af;
     --color-exito-fondo: #143325;
     --color-aviso: #f2c078;

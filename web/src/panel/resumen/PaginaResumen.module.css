@@ -76,7 +76,7 @@
 
 .graficas {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: var(--esp-4);
 }
 
@@ -88,6 +88,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--esp-4);
+  min-width: 0;
 }
 
 .tituloGrafica {
@@ -107,4 +108,54 @@
   gap: var(--esp-2) var(--esp-4);
   font-size: var(--tam-xs);
   color: var(--color-texto-suave);
+}
+
+.listaServicios {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-4);
+}
+
+.filaServicio {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.encabezadoServicio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--esp-1) var(--esp-3);
+}
+
+.nombreServicio {
+  font-size: var(--tam-sm);
+  font-weight: 600;
+  color: var(--color-texto);
+  overflow-wrap: anywhere;
+}
+
+.cifraServicio {
+  font-size: var(--tam-xs);
+  color: var(--color-texto-suave);
+  white-space: nowrap;
+}
+
+.pistaBarra {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radio-pildora);
+  background: var(--color-superficie-suave);
+  overflow: hidden;
+}
+
+.rellenoBarra {
+  height: 100%;
+  border-radius: var(--radio-pildora);
+  background: var(--color-acento);
 }

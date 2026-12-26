@@ -22,10 +22,9 @@ export function crearServicioServicios(prisma: Bd, reloj: Reloj) {
         await registrarAuditoria(tx, {
           usuarioId: usuario.id,
           accion: 'SERVICIO_CREADO',
-          entidad: 'Servicio',
           entidadId: s.id,
+          asunto: s.nombre,
           fecha: ahora,
-          detalle: { nombre: s.nombre, duracionMin: s.duracionMin, precioCentavos: s.precioCentavos },
         });
         return s;
       });
@@ -46,11 +45,10 @@ export function crearServicioServicios(prisma: Bd, reloj: Reloj) {
           });
           await registrarAuditoria(tx, {
             usuarioId: usuario.id,
-            accion: 'SERVICIO_ACTUALIZADO',
-            entidad: 'Servicio',
+            accion: 'SERVICIO_EDITADO',
             entidadId: s.id,
+            asunto: s.nombre,
             fecha: ahora,
-            detalle: { nombre: s.nombre, activo: s.activo, duracionMin: s.duracionMin, precioCentavos: s.precioCentavos },
           });
           return s;
         });

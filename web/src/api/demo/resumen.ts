@@ -27,8 +27,8 @@ export interface DatosResumen {
   profesionalId?: string | null;
 }
 
-/** Resta una lista de intervalos (bloqueos/cierres) de un tramo base y devuelve los minutos libres. */
-function minutosTrasRestar(base: IntervaloMs, quitar: readonly IntervaloMs[]): number {
+/** Resta una lista de intervalos (bloqueos/cierres) de un tramo base y devuelve los milisegundos libres. */
+function milisegundosTrasRestar(base: IntervaloMs, quitar: readonly IntervaloMs[]): number {
   if (base.fin <= base.inicio) return 0;
 
   const recortados = quitar
@@ -36,7 +36,7 @@ function minutosTrasRestar(base: IntervaloMs, quitar: readonly IntervaloMs[]): n
     .filter((q) => q.fin > q.inicio)
     .sort((a, b) => a.inicio - b.inicio);
 
-  if (recortados.length === 0) return (base.fin - base.inicio) / 60_000;
+  if (recortados.length === 0) return base.fin - base.inicio;
 
   // Fusiona bloqueos que se pisan para no descontar dos veces el mismo tiempo.
   const fusionados: IntervaloMs[] = [];
@@ -51,7 +51,7 @@ function minutosTrasRestar(base: IntervaloMs, quitar: readonly IntervaloMs[]): n
 
   let bloqueadosMs = 0;
   for (const bloque of fusionados) bloqueadosMs += bloque.fin - bloque.inicio;
-  return Math.max(0, base.fin - base.inicio - bloqueadosMs) / 60_000;
+  return Math.max(0, base.fin - base.inicio - bloqueadosMs);
 }
 
 function listarFechas(desde: string, hasta: string): string[] {
@@ -85,10 +85,11 @@ export function calcularResumen(datos: DatosResumen): Resumen {
 
   let ingresosCentavos = 0;
   let porCobrarCentavos = 0;
-  let minutosConCita = 0;
+  let msConCita = 0;
 
   const conteoPorDia = new Map<string, number>(fechas.map((f) => [f, 0]));
   const porServicioMap = new Map<string, { citas: number; ingresosCentavos: number }>();
+  const profIdsConCitas = new Set<string>();
 
   for (const cita of citasEnRango) {
     conteoEstados[cita.estado] += 1;
@@ -96,16 +97,15 @@ export function calcularResumen(datos: DatosResumen): Resumen {
     if (cita.estado === 'CONFIRMADA') porCobrarCentavos += cita.precioCentavos;
 
     if (cita.estado !== 'CANCELADA') {
+      profIdsConCitas.add(cita.profesionalId);
       const inicioMs = Date.parse(cita.inicio);
       const finMs = Date.parse(cita.fin);
-      const inicioAcotado = Math.max(inicioMs, inicioRangoMs);
-      const finAcotado = Math.min(finMs, finRangoMs);
-      if (finAcotado > inicioAcotado) {
-        minutosConCita += (finAcotado - inicioAcotado) / 60_000;
-      }
+      msConCita += Math.max(0, finMs - inicioMs);
 
       const fecha = fechaEnZona(new Date(inicioMs), zona);
-      conteoPorDia.set(fecha, (conteoPorDia.get(fecha) ?? 0) + 1);
+      if (conteoPorDia.has(fecha)) {
+        conteoPorDia.set(fecha, (conteoPorDia.get(fecha) ?? 0) + 1);
+      }
 
       const acumulado = porServicioMap.get(cita.servicioId) ?? { citas: 0, ingresosCentavos: 0 };
       acumulado.citas += 1;
@@ -114,17 +114,17 @@ export function calcularResumen(datos: DatosResumen): Resumen {
     }
   }
 
+  // Incluye profesionales activos y también inactivos que tuvieron citas no canceladas en el periodo.
   const profesionalesConsiderados = datos.profesionales.filter((p) => {
-    if (!p.activo) return false;
-    if (profesionalId !== undefined) return p.id === profesionalId;
-    return true;
+    if (profesionalId !== undefined && p.id !== profesionalId) return false;
+    return p.activo || profIdsConCitas.has(p.id);
   });
 
   const cierresMs: IntervaloMs[] = bloqueos
     .filter((b) => b.profesionalId === null)
     .map((b) => ({ inicio: Date.parse(b.inicio), fin: Date.parse(b.fin) }));
 
-  let minutosDisponibles = 0;
+  let msDisponibles = 0;
   for (const profesional of profesionalesConsiderados) {
     const bloqueosPropiosMs: IntervaloMs[] = bloqueos
       .filter((b) => b.profesionalId === profesional.id)
@@ -137,8 +137,8 @@ export function calcularResumen(datos: DatosResumen): Resumen {
         if (tramo.diaSemana !== dia) continue;
         const inicioTramo = instanteLocal(fecha, tramo.inicioMin, zona);
         const finTramo = instanteLocal(fecha, tramo.finMin, zona);
-        if (!inicioTramo || !finTramo) continue;
-        minutosDisponibles += minutosTrasRestar(
+        if (!inicioTramo || !finTramo || finTramo <= inicioTramo) continue;
+        msDisponibles += milisegundosTrasRestar(
           { inicio: inicioTramo.getTime(), fin: finTramo.getTime() },
           todosBloqueos,
         );
@@ -146,7 +146,7 @@ export function calcularResumen(datos: DatosResumen): Resumen {
     }
   }
 
-  const ocupacion = minutosDisponibles > 0 ? Math.min(1, minutosConCita / minutosDisponibles) : null;
+  const ocupacion = msDisponibles > 0 ? Math.min(1, msConCita / msDisponibles) : null;
   const evaluadas = conteoEstados.ATENDIDA + conteoEstados.NO_ASISTIO;
   const tasaAusencias = evaluadas > 0 ? conteoEstados.NO_ASISTIO / evaluadas : null;
 
@@ -158,7 +158,7 @@ export function calcularResumen(datos: DatosResumen): Resumen {
       citas: datosServicio.citas,
       ingresosCentavos: datosServicio.ingresosCentavos,
     }))
-    .sort((a, b) => b.ingresosCentavos - a.ingresosCentavos || b.citas - a.citas || a.nombre.localeCompare(b.nombre, 'es'));
+    .sort((a, b) => b.citas - a.citas || a.nombre.localeCompare(b.nombre, 'es'));
 
   const porDia = fechas.map((fecha) => ({ fecha, citas: conteoPorDia.get(fecha) ?? 0 }));
 

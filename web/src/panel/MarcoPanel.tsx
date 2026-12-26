@@ -6,6 +6,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react
 import { usarApi } from '../api/contexto.tsx';
 import { Boton } from '../componentes/Boton.tsx';
 import { Esqueleto, EstadoError, EstadoVacio } from '../componentes/Estados.tsx';
+import { limpiarCachePrivada } from '../lib/cache.ts';
 import {
   IconoActividad,
   IconoAjustes,
@@ -77,8 +78,7 @@ export function MarcoPanel() {
     mutationFn: () => api.sesion.salir(),
     onSuccess: () => {
       consultas.setQueryData(['sesion'], null);
-      consultas.removeQueries({ queryKey: ['panel'] });
-      consultas.removeQueries({ queryKey: ['admin'] });
+      limpiarCachePrivada(consultas);
       navegar('/entrar', { replace: true });
     },
   });
@@ -215,7 +215,7 @@ export function MarcoPanel() {
             </Boton>
           </header>
 
-          <main id="contenido-principal" className={estilos.contenido}>
+          <main id="contenido-principal" tabIndex={-1} className={estilos.contenido}>
             <Outlet />
           </main>
         </div>

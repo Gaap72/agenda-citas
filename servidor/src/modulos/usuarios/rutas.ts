@@ -1,12 +1,16 @@
 import { esquemaCrearUsuario, esquemaEditarUsuario } from '@agenda/compartido';
 import { Router } from 'express';
 import type { Bd } from '../../bd.ts';
+import type { Config } from '../../config.ts';
+import { sinPermiso } from '../../errores.ts';
 import { obtenerUsuarioActual, requiereAdmin } from '../../middlewares/autenticacion.ts';
 import { validarCuerpo, validarUuid } from '../../middlewares/validar.ts';
 import type { Reloj } from '../../tipos.ts';
 import { crearServicioUsuarios } from './servicio.ts';
 
-export function crearRutasUsuarios(prisma: Bd, reloj: Reloj): Router {
+const MENSAJE_DEMO_USUARIOS = 'En la demostración no se pueden cambiar los usuarios';
+
+export function crearRutasUsuarios(prisma: Bd, config: Config, reloj: Reloj): Router {
   const router = Router();
   const servicio = crearServicioUsuarios(prisma, reloj);
 
@@ -17,12 +21,14 @@ export function crearRutasUsuarios(prisma: Bd, reloj: Reloj): Router {
   });
 
   router.post('/', async (req, res) => {
+    if (config.modoDemo) throw sinPermiso(MENSAJE_DEMO_USUARIOS);
     const actor = obtenerUsuarioActual(res);
     const datos = validarCuerpo(esquemaCrearUsuario, req.body);
     res.status(201).json(await servicio.crear(actor, datos));
   });
 
   router.patch('/:id', async (req, res) => {
+    if (config.modoDemo) throw sinPermiso(MENSAJE_DEMO_USUARIOS);
     const actor = obtenerUsuarioActual(res);
     const id = validarUuid(req.params.id);
     const cambios = validarCuerpo(esquemaEditarUsuario, req.body);

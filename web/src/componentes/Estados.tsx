@@ -1,6 +1,6 @@
-import { NOMBRE_ESTADO } from '@agenda/compartido';
 import type { EstadoCita } from '@agenda/compartido';
 import type { ReactNode } from 'react';
+import { NOMBRE_ESTADO } from '../lib/formato.ts';
 import { Boton } from './Boton.tsx';
 import estilos from './Estados.module.css';
 import { IconoAlerta, IconoReiniciar } from './Iconos.tsx';

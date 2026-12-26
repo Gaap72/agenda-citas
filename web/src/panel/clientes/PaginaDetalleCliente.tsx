@@ -8,7 +8,7 @@ import type { ClienteDetalle } from '@agenda/compartido';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { ErrorApi } from '../../api/api.ts';
 import { usarApi } from '../../api/contexto.tsx';
 import { usarAvisos } from '../../componentes/Avisos.tsx';
@@ -16,10 +16,18 @@ import { Boton } from '../../componentes/Boton.tsx';
 import { CampoArea, CampoTexto } from '../../componentes/Campo.tsx';
 import { Alerta, Esqueleto, EstadoError, EstadoVacio, InsigniaEstado } from '../../componentes/Estados.tsx';
 import { IconoIzquierda } from '../../componentes/Iconos.tsx';
-import { formatearFechaHora, formatearFechaYAnio } from '../../lib/fechas.ts';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
+import { formatearFechaHoraConAnio, formatearFechaYAnio } from '../../lib/fechas.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Clientes.module.css';
+
+const CONTROLES_CLIENTE = ['nombre', 'correo', 'notas'] as const;
+
+interface EstadoVolver {
+  volverA?: string;
+}
 
 function FormularioCliente({ cliente }: { cliente: ClienteDetalle }) {
   const api = usarApi();
@@ -37,13 +45,14 @@ function FormularioCliente({ cliente }: { cliente: ClienteDetalle }) {
       api.panel.editarCliente(cliente.id, datos),
     onSuccess: (actualizado) => {
       consultas.setQueryData(['panel', 'cliente', cliente.id], actualizado);
-      void consultas.invalidateQueries({ queryKey: ['panel', 'clientes'] });
+      void invalidarPorCambio(consultas, 'cliente');
       notificar('Ficha del cliente guardada.');
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErrores(err.campos);
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(err.campos, CONTROLES_CLIENTE);
+        setErrores(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudieron guardar los datos.');
@@ -55,8 +64,9 @@ function FormularioCliente({ cliente }: { cliente: ClienteDetalle }) {
     const entrada = { nombre, correo, notas };
     const validacion = esquemaEditarCliente.safeParse(entrada);
     if (!validacion.success) {
-      setErrores(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_CLIENTE);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
     setErrores({});
@@ -115,6 +125,9 @@ function FormularioCliente({ cliente }: { cliente: ClienteDetalle }) {
 
 export function PaginaDetalleCliente() {
   const { id = '' } = useParams();
+  const ubicacion = useLocation();
+  const estado = (ubicacion.state as EstadoVolver | null) ?? null;
+  const destinoVolver = estado?.volverA && estado.volverA.startsWith('/panel/clientes') ? estado.volverA : '/panel/clientes';
   const api = usarApi();
   const { negocio } = usarPanel();
 
@@ -131,7 +144,7 @@ export function PaginaDetalleCliente() {
     <div className={estilos.pagina}>
       <div className={estilos.cabecera}>
         <div>
-          <Link to="/panel/clientes" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--tam-sm)' }}>
+          <Link to={destinoVolver} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--tam-sm)' }}>
             <IconoIzquierda tam={16} />
             Volver a clientes
           </Link>
@@ -176,10 +189,15 @@ export function PaginaDetalleCliente() {
                         #{cita.folio} · {cita.servicio.nombre}
                       </strong>
                       <span className={`${estilos.metaItem} cifras`}>
-                        {formatearFechaHora(cita.inicio, negocio.zonaHoraria)} · {cita.profesional.nombre} ·{' '}
+                        {formatearFechaHoraConAnio(cita.inicio, negocio.zonaHoraria)} · {cita.profesional.nombre} ·{' '}
                         {formatearPrecio(cita.precioCentavos)}
                       </span>
-                      {cita.notas ? <span className={estilos.metaItem}>Nota: {cita.notas}</span> : null}
+                      {cita.notas ? (
+                        <span className={estilos.metaItem}>Nota del cliente: {cita.notas}</span>
+                      ) : null}
+                      {cita.notasInternas ? (
+                        <span className={estilos.metaItem}>Nota interna: {cita.notasInternas}</span>
+                      ) : null}
                     </div>
                     <InsigniaEstado estado={cita.estado} />
                   </article>

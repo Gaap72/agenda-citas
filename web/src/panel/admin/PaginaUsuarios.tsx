@@ -11,9 +11,13 @@ import { CampoSelector, CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta, Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
 import { IconoMas } from '../../componentes/Iconos.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Admin.module.css';
+
+const CONTROLES_USUARIO = ['nombre', 'correo', 'clave', 'rol', 'profesionalId'] as const;
 
 function DialogoUsuario({
   usuario,
@@ -40,7 +44,7 @@ function DialogoUsuario({
   const mutacionCrear = useMutation({
     mutationFn: api.admin.crearUsuario,
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['admin', 'usuarios'] });
+      void invalidarPorCambio(consultas, 'usuario');
       notificar('Usuario creado.');
       alCerrar();
     },
@@ -51,7 +55,7 @@ function DialogoUsuario({
     mutationFn: (cambios: Parameters<typeof api.admin.editarUsuario>[1]) =>
       api.admin.editarUsuario(usuario!.id, cambios),
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['admin', 'usuarios'] });
+      void invalidarPorCambio(consultas, 'usuario');
       notificar('Usuario actualizado.');
       alCerrar();
     },
@@ -60,8 +64,9 @@ function DialogoUsuario({
 
   function manejarError(err: unknown) {
     if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-      setErrores(err.campos);
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(err.campos, CONTROLES_USUARIO);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
     setErrorGeneral(err instanceof Error ? err.message : 'No se pudo guardar el usuario.');
@@ -73,8 +78,9 @@ function DialogoUsuario({
       const entrada = { correo, nombre, clave, rol, profesionalId: profesionalId || null };
       const validacion = esquemaCrearUsuario.safeParse(entrada);
       if (!validacion.success) {
-        setErrores(camposConError(validacion.error));
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_USUARIO);
+        setErrores(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrores({});
@@ -94,8 +100,9 @@ function DialogoUsuario({
     }
     const validacion = esquemaEditarUsuario.safeParse(cambios);
     if (!validacion.success) {
-      setErrores(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_USUARIO);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
     setErrores({});
@@ -135,6 +142,7 @@ function DialogoUsuario({
           etiqueta={usuario ? 'Nueva contraseña' : 'Contraseña'}
           opcional={Boolean(usuario)}
           type="password"
+          autoComplete="new-password"
           ayuda={
             usuario
               ? 'Déjala en blanco si no quieres cambiarla (mínimo 10 caracteres si escribes una nueva).'
@@ -151,6 +159,7 @@ function DialogoUsuario({
             etiqueta="Rol"
             value={rol}
             onChange={(e) => setRol(e.target.value as Rol)}
+            error={errores.rol}
           >
             <option value="EMPLEADO">Empleado</option>
             <option value="ADMIN">Administración</option>
@@ -162,6 +171,7 @@ function DialogoUsuario({
             opcional
             value={profesionalId}
             onChange={(e) => setProfesionalId(e.target.value)}
+            error={errores.profesionalId}
           >
             <option value="">Ninguno</option>
             {profesionales.map((p) => (

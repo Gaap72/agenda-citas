@@ -24,6 +24,7 @@ import type {
   esquemaCrearCita,
   esquemaCrearUsuario,
   esquemaDisponibilidad,
+  esquemaDisponibilidadCambio,
   esquemaEditarCita,
   esquemaEditarCliente,
   esquemaEditarUsuario,
@@ -35,14 +36,31 @@ import type {
   esquemaReservar,
   esquemaServicio,
 } from '@agenda/compartido';
-import { CODIGOS_ERROR } from '@agenda/compartido';
 import { ErrorApi } from './api.ts';
 import type { Api } from './api.ts';
 
-const codigosValidos = new Set<string>(CODIGOS_ERROR);
+/**
+ * Validación exhaustiva contra CodigoError sin importar valores de @agenda/compartido en tiempo de
+ * ejecución, evitando cargar Zod y Luxon en el paquete inicial de la parte pública.
+ */
+const CODIGOS_VALIDOS: Readonly<Record<CodigoError, true>> = {
+  DATOS_NO_VALIDOS: true,
+  SIN_SESION: true,
+  CREDENCIALES: true,
+  SIN_PERMISO: true,
+  NO_ENCONTRADO: true,
+  HUECO_OCUPADO: true,
+  FUERA_DE_PLAZO: true,
+  CAMBIO_NO_PERMITIDO: true,
+  YA_EXISTE: true,
+  LIMITE_RESERVAS: true,
+  EN_USO: true,
+  DEMASIADOS_INTENTOS: true,
+  ERROR_INTERNO: true,
+};
 
 function esCodigoError(valor: unknown): valor is CodigoError {
-  return typeof valor === 'string' && codigosValidos.has(valor);
+  return typeof valor === 'string' && Object.prototype.hasOwnProperty.call(CODIGOS_VALIDOS, valor);
 }
 
 function crearConsulta(parametros: Record<string, string | number | undefined>): string {
@@ -77,44 +95,52 @@ async function leerError(respuesta: Response): Promise<ErrorApi> {
   return new ErrorApi('ERROR_INTERNO', 'Ocurrió un problema inesperado. Inténtalo de nuevo.');
 }
 
-async function pedirRespuesta(ruta: string, opciones: RequestInit = {}): Promise<Response> {
-  const encabezados = new Headers(opciones.headers);
-  if (opciones.body !== undefined && !encabezados.has('Content-Type')) {
-    encabezados.set('Content-Type', 'application/json');
-  }
-  let respuesta: Response;
-  try {
-    respuesta = await fetch(`/api${ruta}`, {
-      ...opciones,
-      credentials: 'same-origin',
-      headers: encabezados,
-    });
-  } catch {
-    throw new ErrorApi('SIN_CONEXION', 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
-  }
-  if (!respuesta.ok) {
-    throw await leerError(respuesta);
-  }
-  return respuesta;
-}
-
-async function pedirJson<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
-  const respuesta = await pedirRespuesta(ruta, opciones);
-  return (await respuesta.json()) as T;
-}
-
-async function pedirTexto(ruta: string): Promise<string> {
-  const respuesta = await pedirRespuesta(ruta);
-  return respuesta.text();
-}
-
-async function pedirVacio(ruta: string, opciones: RequestInit = {}): Promise<void> {
-  await pedirRespuesta(ruta, opciones);
-}
-
 const enc = (valor: string) => encodeURIComponent(valor);
 
-export function crearApiHttp(): Api {
+export interface OpcionesApiHttp {
+  base?: string;
+  fetch?: typeof fetch;
+}
+
+export function crearApiHttp(opciones?: OpcionesApiHttp): Api {
+  const base = (opciones?.base ?? '/api').replace(/\/+$/, '');
+  const usarFetch = opciones?.fetch ?? globalThis.fetch.bind(globalThis);
+
+  async function pedirRespuesta(ruta: string, init: RequestInit = {}): Promise<Response> {
+    const encabezados = new Headers(init.headers);
+    if (init.body !== undefined && !encabezados.has('Content-Type')) {
+      encabezados.set('Content-Type', 'application/json');
+    }
+    let respuesta: Response;
+    try {
+      respuesta = await usarFetch(`${base}${ruta}`, {
+        ...init,
+        credentials: 'same-origin',
+        headers: encabezados,
+      });
+    } catch {
+      throw new ErrorApi('SIN_CONEXION', 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
+    }
+    if (!respuesta.ok) {
+      throw await leerError(respuesta);
+    }
+    return respuesta;
+  }
+
+  async function pedirJson<T>(ruta: string, init: RequestInit = {}): Promise<T> {
+    const respuesta = await pedirRespuesta(ruta, init);
+    return (await respuesta.json()) as T;
+  }
+
+  async function pedirTexto(ruta: string): Promise<string> {
+    const respuesta = await pedirRespuesta(ruta);
+    return respuesta.text();
+  }
+
+  async function pedirVacio(ruta: string, init: RequestInit = {}): Promise<void> {
+    await pedirRespuesta(ruta, init);
+  }
+
   return {
     publico: {
       negocio: () => pedirJson<NegocioPublico>('/publico/negocio'),
@@ -131,6 +157,14 @@ export function crearApiHttp(): Api {
       reservar: (datos: Entrada<typeof esquemaReservar>) =>
         pedirJson<ReservaCreada>('/publico/citas', { method: 'POST', body: JSON.stringify(datos) }),
       cita: (token: string) => pedirJson<CitaPublica>(`/publico/citas/${enc(token)}`),
+      disponibilidadCambio: (token: string, consulta: Entrada<typeof esquemaDisponibilidadCambio>) =>
+        pedirJson<Disponibilidad>(
+          `/publico/citas/${enc(token)}/disponibilidad${crearConsulta({
+            profesionalId: consulta.profesionalId,
+            desde: consulta.desde,
+            dias: consulta.dias !== undefined ? Number(consulta.dias) : undefined,
+          })}`,
+        ),
       cancelar: (token: string) => pedirJson<CitaPublica>(`/publico/citas/${enc(token)}/cancelar`, { method: 'POST' }),
       reprogramar: (token: string, datos: Entrada<typeof esquemaReprogramar>) =>
         pedirJson<CitaPublica>(`/publico/citas/${enc(token)}/reprogramar`, {

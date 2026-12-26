@@ -1,16 +1,20 @@
-import { formatearPrecio, sumarDias } from '@agenda/compartido';
+import { formatearPrecio } from '@agenda/compartido';
 import type { FechaLocal } from '@agenda/compartido';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router';
 import { usarApi } from '../../api/contexto.tsx';
 import { Boton } from '../../componentes/Boton.tsx';
 import { CampoTexto } from '../../componentes/Campo.tsx';
-import { Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
+import { Alerta, Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
 import {
+  esFechaValida,
+  formatearDiaMesCorto,
   formatearFechaCorta,
   hoyEnZona,
   mesAnterior,
   primerDiaMes,
+  sumarDiasLocal,
 } from '../../lib/fechas.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
@@ -19,13 +23,29 @@ import estilos from './PaginaResumen.module.css';
 export function PaginaResumen() {
   const api = usarApi();
   const { negocio } = usarPanel();
+  const [parametros, setParametros] = useSearchParams();
   const zona = negocio.zonaHoraria;
   const hoy = useMemo(() => hoyEnZona(zona), [zona]);
 
   usarTituloPagina(`Resumen · ${negocio.nombre}`);
 
-  const [desde, setDesde] = useState<FechaLocal>(() => sumarDias(hoy, -29));
-  const [hasta, setHasta] = useState<FechaLocal>(hoy);
+  const desdeDefecto = useMemo(() => sumarDiasLocal(hoy, -29), [hoy]);
+  const desdeParam = parametros.get('desde');
+  const hastaParam = parametros.get('hasta');
+  const desde: FechaLocal = desdeParam && esFechaValida(desdeParam) ? desdeParam : desdeDefecto;
+  const hasta: FechaLocal = hastaParam && esFechaValida(hastaParam) ? hastaParam : hoy;
+
+  function actualizarRango(nuevoDesde: FechaLocal, nuevoHasta: FechaLocal) {
+    const siguiente = new URLSearchParams(parametros);
+    if (nuevoDesde === desdeDefecto && nuevoHasta === hoy) {
+      siguiente.delete('desde');
+      siguiente.delete('hasta');
+    } else {
+      siguiente.set('desde', nuevoDesde);
+      siguiente.set('hasta', nuevoHasta);
+    }
+    setParametros(siguiente, { replace: true });
+  }
 
   const rangoValido = desde <= hasta;
 
@@ -40,11 +60,6 @@ export function PaginaResumen() {
     ? datos.citas.CONFIRMADA + datos.citas.ATENDIDA + datos.citas.NO_ASISTIO + datos.citas.CANCELADA
     : 0;
 
-  function aplicarAtajo(nuevoDesde: FechaLocal, nuevoHasta: FechaLocal) {
-    setDesde(nuevoDesde);
-    setHasta(nuevoHasta);
-  }
-
   const maxPorDia = useMemo(
     () => Math.max(1, ...(datos?.porDia.map((d) => d.citas) ?? [1])),
     [datos],
@@ -54,6 +69,23 @@ export function PaginaResumen() {
     [datos],
   );
 
+  const indicesEtiquetas = useMemo(() => {
+    const total = datos?.porDia.length ?? 0;
+    const set = new Set<number>();
+    if (total === 0) return set;
+    if (total <= 5) {
+      for (let i = 0; i < total; i += 1) set.add(i);
+      return set;
+    }
+    set.add(0);
+    set.add(total - 1);
+    const pasos = 4;
+    for (let k = 1; k < pasos; k += 1) {
+      set.add(Math.round((k * (total - 1)) / pasos));
+    }
+    return set;
+  }, [datos?.porDia.length]);
+
   return (
     <div className={estilos.pagina}>
       <div className={estilos.cabecera}>
@@ -62,13 +94,13 @@ export function PaginaResumen() {
 
       <section className={estilos.barraRango} aria-label="Selector de fechas">
         <div className={estilos.atajos}>
-          <Boton variante="secundario" compacto onClick={() => aplicarAtajo(sumarDias(hoy, -6), hoy)}>
+          <Boton variante="secundario" compacto onClick={() => actualizarRango(sumarDiasLocal(hoy, -6), hoy)}>
             Últimos 7 días
           </Boton>
-          <Boton variante="secundario" compacto onClick={() => aplicarAtajo(sumarDias(hoy, -29), hoy)}>
+          <Boton variante="secundario" compacto onClick={() => actualizarRango(sumarDiasLocal(hoy, -29), hoy)}>
             Últimos 30 días
           </Boton>
-          <Boton variante="secundario" compacto onClick={() => aplicarAtajo(primerDiaMes(hoy), hoy)}>
+          <Boton variante="secundario" compacto onClick={() => actualizarRango(primerDiaMes(hoy), hoy)}>
             Este mes
           </Boton>
           <Boton
@@ -76,7 +108,7 @@ export function PaginaResumen() {
             compacto
             onClick={() => {
               const ant = mesAnterior(hoy);
-              aplicarAtajo(ant.desde, ant.hasta);
+              actualizarRango(ant.desde, ant.hasta);
             }}
           >
             Mes pasado
@@ -90,7 +122,9 @@ export function PaginaResumen() {
             type="date"
             value={desde}
             onChange={(e) => {
-              if (e.target.value) setDesde(e.target.value);
+              if (e.target.value && esFechaValida(e.target.value)) {
+                actualizarRango(e.target.value, hasta);
+              }
             }}
           />
           <CampoTexto
@@ -100,13 +134,19 @@ export function PaginaResumen() {
             value={hasta}
             error={!rangoValido ? 'Debe ser igual o posterior a «Desde»' : undefined}
             onChange={(e) => {
-              if (e.target.value) setHasta(e.target.value);
+              if (e.target.value && esFechaValida(e.target.value)) {
+                actualizarRango(desde, e.target.value);
+              }
             }}
           />
         </div>
       </section>
 
-      {consulta.error ? (
+      {!rangoValido ? (
+        <Alerta tipo="aviso">
+          La fecha «Hasta» debe ser igual o posterior a «Desde» para calcular el resumen.
+        </Alerta>
+      ) : consulta.error ? (
         <EstadoError
           mensaje={consulta.error instanceof Error ? consulta.error.message : 'No pudimos cargar el resumen.'}
           alReintentar={() => void consulta.refetch()}
@@ -171,23 +211,23 @@ export function PaginaResumen() {
                 <>
                   <svg
                     className={estilos.svgGrafica}
-                    viewBox="0 0 480 200"
+                    viewBox="0 0 360 190"
                     role="img"
                     aria-label="Gráfica de barras de citas por día"
                   >
-                    <line x1="36" y1="168" x2="468" y2="168" stroke="var(--color-borde-fuerte)" strokeWidth="1" />
+                    <line x1="34" y1="156" x2="352" y2="156" stroke="var(--color-borde-fuerte)" strokeWidth="1" />
                     {datos.porDia.map((punto, idx) => {
-                      const anchoArea = 424;
+                      const anchoArea = 310;
                       const paso = anchoArea / datos.porDia.length;
-                      const anchoBarra = Math.max(4, Math.min(28, paso * 0.68));
-                      const alto = (punto.citas / maxPorDia) * 140;
-                      const x = 40 + idx * paso + (paso - anchoBarra) / 2;
-                      const y = 168 - alto;
-                      const mostrarEtiqueta =
-                        datos.porDia.length <= 10 ||
-                        idx === 0 ||
-                        idx === datos.porDia.length - 1 ||
-                        idx % Math.ceil(datos.porDia.length / 6) === 0;
+                      const anchoBarra = Math.max(4, Math.min(26, paso * 0.68));
+                      const alto = (punto.citas / maxPorDia) * 126;
+                      const x = 38 + idx * paso + (paso - anchoBarra) / 2;
+                      const y = 156 - alto;
+                      const mostrarEtiqueta = indicesEtiquetas.has(idx);
+                      const ancla =
+                        idx === 0 ? 'start' : idx === datos.porDia.length - 1 ? 'end' : 'middle';
+                      const xTexto =
+                        idx === 0 ? Math.max(36, x) : idx === datos.porDia.length - 1 ? Math.min(352, x + anchoBarra) : x + anchoBarra / 2;
                       return (
                         <g key={punto.fecha}>
                           <rect
@@ -199,27 +239,27 @@ export function PaginaResumen() {
                             fill="var(--color-hoja)"
                           >
                             <title>
-                              {formatearFechaCorta(punto.fecha, zona)}: {punto.citas} citas
+                              {formatearFechaCorta(punto.fecha)}: {punto.citas} citas
                             </title>
                           </rect>
                           {mostrarEtiqueta ? (
                             <text
-                              x={x + anchoBarra / 2}
-                              y="186"
-                              textAnchor="middle"
-                              fontSize="10"
+                              x={xTexto}
+                              y="176"
+                              textAnchor={ancla}
+                              fontSize="11.5"
                               fill="var(--color-texto-suave)"
                             >
-                              {punto.fecha.slice(5)}
+                              {formatearDiaMesCorto(punto.fecha)}
                             </text>
                           ) : null}
                         </g>
                       );
                     })}
-                    <text x="30" y="34" textAnchor="end" fontSize="10" fill="var(--color-texto-tenue)">
+                    <text x="28" y="34" textAnchor="end" fontSize="11" fill="var(--color-texto-tenue)">
                       {maxPorDia}
                     </text>
-                    <text x="30" y="170" textAnchor="end" fontSize="10" fill="var(--color-texto-tenue)">
+                    <text x="28" y="158" textAnchor="end" fontSize="11" fill="var(--color-texto-tenue)">
                       0
                     </text>
                   </svg>
@@ -236,7 +276,7 @@ export function PaginaResumen() {
                     <tbody>
                       {datos.porDia.map((punto) => (
                         <tr key={punto.fecha}>
-                          <td>{formatearFechaCorta(punto.fecha, zona)}</td>
+                          <td>{formatearFechaCorta(punto.fecha)}</td>
                           <td>{punto.citas}</td>
                         </tr>
                       ))}
@@ -256,63 +296,25 @@ export function PaginaResumen() {
                   descripcion="Cuando haya citas en el periodo elegido verás aquí el desglose por servicio."
                 />
               ) : (
-                <>
-                  <svg
-                    className={estilos.svgGrafica}
-                    viewBox={`0 0 480 ${Math.max(120, datos.porServicio.length * 42 + 16)}`}
-                    role="img"
-                    aria-label="Gráfica horizontal de citas e ingresos por servicio"
-                  >
-                    {datos.porServicio.map((item, idx) => {
-                      const y = 12 + idx * 42;
-                      const ancho = (item.citas / maxPorServicio) * 260;
-                      return (
-                        <g key={item.servicioId}>
-                          <text x="0" y={y + 13} fontSize="12" fontWeight="600" fill="var(--color-texto)">
-                            {item.nombre}
-                          </text>
-                          <rect
-                            x="0"
-                            y={y + 19}
-                            width={Math.max(ancho, 4)}
-                            height="12"
-                            rx="3"
-                            fill="var(--color-acento)"
-                          />
-                          <text
-                            x={Math.max(ancho, 4) + 8}
-                            y={y + 29}
-                            fontSize="11"
-                            fill="var(--color-texto-suave)"
-                          >
-                            {item.citas} citas · {formatearPrecio(item.ingresosCentavos)}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </svg>
-
-                  {/* Tabla equivalente para lectores de pantalla */}
-                  <table className="sr-only">
-                    <caption>Citas e ingresos por servicio</caption>
-                    <thead>
-                      <tr>
-                        <th>Servicio</th>
-                        <th>Citas</th>
-                        <th>Ingresos</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {datos.porServicio.map((item) => (
-                        <tr key={item.servicioId}>
-                          <td>{item.nombre}</td>
-                          <td>{item.citas}</td>
-                          <td>{formatearPrecio(item.ingresosCentavos)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
+                <ul className={estilos.listaServicios}>
+                  {datos.porServicio.map((item) => {
+                    const anchoPorc = Math.max(4, Math.round((item.citas / maxPorServicio) * 100));
+                    return (
+                      <li key={item.servicioId} className={estilos.filaServicio}>
+                        <div className={estilos.encabezadoServicio}>
+                          <span className={estilos.nombreServicio}>{item.nombre}</span>
+                          <span className={`${estilos.cifraServicio} cifras`}>
+                            {item.citas} {item.citas === 1 ? 'cita' : 'citas'} ·{' '}
+                            {formatearPrecio(item.ingresosCentavos)}
+                          </span>
+                        </div>
+                        <div className={estilos.pistaBarra} aria-hidden="true">
+                          <div className={estilos.rellenoBarra} style={{ width: `${anchoPorc}%` }} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </section>
           </div>

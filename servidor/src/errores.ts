@@ -1,7 +1,19 @@
 import { camposConError } from '@agenda/compartido';
 import type { CodigoError, CuerpoError } from '@agenda/compartido';
-import type { ErrorRequestHandler } from 'express';
+import type { ErrorRequestHandler, Request, RequestHandler } from 'express';
 import { ZodError } from 'zod';
+import { codigoSql } from './bd.ts';
+
+/**
+ * Express restaura `req.baseUrl` al salir de un sub-router antes de invocar el manejador global de
+ * errores. Guardar la ruta base al entrar en cada módulo permite registrar la ruta completa en los 500.
+ */
+const rutasBase = new WeakMap<Request, string>();
+
+export const recordarRutaBase: RequestHandler = (req, _res, next) => {
+  if (req.baseUrl) rutasBase.set(req, req.baseUrl);
+  next();
+};
 
 export class ErrorApp extends Error {
   readonly estado: number;
@@ -41,8 +53,29 @@ export function conflicto(codigo: CodigoError, mensaje: string): ErrorApp {
   return new ErrorApp(409, codigo, mensaje);
 }
 
-function esErrorCuerpoHttp(err: unknown): err is { status: number; type?: string } {
-  return typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number';
+function obtenerEstadoHttp(err: unknown): { status: number; type?: string } | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const registro: Record<string, unknown> = Object(err);
+  const status =
+    typeof registro.status === 'number'
+      ? registro.status
+      : typeof registro.statusCode === 'number'
+        ? registro.statusCode
+        : null;
+  if (status === null) return null;
+  const type = typeof registro.type === 'string' ? registro.type : undefined;
+  return { status, type };
+}
+
+function lineasPila(err: unknown): string[] | undefined {
+  if (!(err instanceof Error) || !err.stack) return undefined;
+  // Solo las líneas `at …`, nunca la primera línea del mensaje (puede contener valores de la consulta).
+  const lineas = err.stack
+    .split('\n')
+    .map((linea) => linea.trim())
+    .filter((linea) => linea.startsWith('at '))
+    .slice(0, 8);
+  return lineas.length > 0 ? lineas : undefined;
 }
 
 function respuestaError(codigo: CodigoError, mensaje: string, campos?: Record<string, string>): CuerpoError {
@@ -62,19 +95,28 @@ export const manejadorErrores: ErrorRequestHandler = (err, req, res, _next) => {
     return;
   }
 
-  if (esErrorCuerpoHttp(err)) {
-    if (err.type === 'entity.too.large' || err.status === 413) {
+  const http = obtenerEstadoHttp(err);
+  if (http && http.status >= 400 && http.status < 500) {
+    if (http.type === 'entity.too.large' || http.status === 413) {
       res.status(413).json(respuestaError('DATOS_NO_VALIDOS', 'La petición supera el tamaño máximo permitido'));
       return;
     }
-    if (err.status === 400 && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+    if (http.status === 400 && (http.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
       res.status(400).json(respuestaError('DATOS_NO_VALIDOS', 'El cuerpo JSON no es válido'));
       return;
     }
+    res.status(http.status).json(respuestaError('DATOS_NO_VALIDOS', 'La petición no es válida'));
+    return;
   }
 
-  // Registro en una línea JSON sin datos personales ni tokens de la ruta.
-  const ruta = typeof req.route?.path === 'string' ? `${req.baseUrl}${req.route.path}` : req.baseUrl || '/desconocida';
+  if (err instanceof URIError) {
+    res.status(400).json(respuestaError('DATOS_NO_VALIDOS', 'La petición no es válida'));
+    return;
+  }
+
+  // Registro en una línea JSON sin datos personales, mensaje ni tokens de la ruta.
+  const base = rutasBase.get(req) ?? req.baseUrl;
+  const ruta = typeof req.route?.path === 'string' ? `${base}${req.route.path}` : base || '/desconocida';
   const registro = {
     nivel: 'error',
     fecha: new Date().toISOString(),
@@ -85,6 +127,8 @@ export const manejadorErrores: ErrorRequestHandler = (err, req, res, _next) => {
       typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
         ? err.code
         : undefined,
+    sqlstate: codigoSql(err) ?? undefined,
+    pila: lineasPila(err),
   };
   console.error(JSON.stringify(registro));
 

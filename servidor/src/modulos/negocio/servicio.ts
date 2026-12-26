@@ -24,18 +24,10 @@ export function crearServicioNegocio(prisma: Bd, reloj: Reloj) {
 
         await registrarAuditoria(tx, {
           usuarioId: usuario.id,
-          accion: 'NEGOCIO_ACTUALIZADO',
-          entidad: 'Negocio',
+          accion: 'NEGOCIO_EDITADO',
           entidadId: '1',
+          asunto: n.nombre,
           fecha: ahora,
-          detalle: {
-            nombre: n.nombre,
-            zonaHoraria: n.zonaHoraria,
-            intervaloMin: n.intervaloMin,
-            antelacionMinimaMin: n.antelacionMinimaMin,
-            diasMaximos: n.diasMaximos,
-            horasCancelacion: n.horasCancelacion,
-          },
         });
         return n;
       });

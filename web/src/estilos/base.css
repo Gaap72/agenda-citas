@@ -36,12 +36,16 @@ p {
 }
 
 a {
-  color: var(--color-acento);
+  color: var(--color-enlace);
   text-underline-offset: 3px;
 }
 
 a:hover {
-  color: var(--color-acento-hover);
+  color: var(--color-enlace-hover);
+}
+
+main:focus {
+  outline: none;
 }
 
 button,

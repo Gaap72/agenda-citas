@@ -67,6 +67,7 @@
 .tituloServicio {
   font-size: var(--tam-xl);
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .rejillaDatos {
@@ -80,6 +81,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .dato dt {
@@ -94,6 +96,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--esp-2);
+  overflow-wrap: anywhere;
 }
 
 .punto {
@@ -109,6 +112,7 @@
   background: var(--color-superficie-suave);
   font-size: var(--tam-sm);
   color: var(--color-texto-suave);
+  overflow-wrap: anywhere;
 }
 
 .acciones {
@@ -120,8 +124,7 @@
 
 .avisoPlazo {
   padding: var(--esp-4);
-  border: 1px solid var(--color-borde);
-  border-left: 4px solid var(--color-aviso);
+  border: 1px solid var(--color-aviso);
   border-radius: var(--radio-sm);
   background: var(--color-aviso-fondo);
   color: var(--color-texto);
@@ -136,7 +139,16 @@
   align-items: center;
   gap: var(--esp-2);
   font-weight: 700;
-  color: var(--color-acento);
+  color: var(--color-enlace);
+}
+
+.resumenNuevoHorario {
+  padding: var(--esp-3);
+  border: 1px solid var(--color-hoja);
+  border-radius: var(--radio-sm);
+  background: var(--color-hoja-suave);
+  font-size: var(--tam-sm);
+  color: var(--color-texto);
 }
 
 .accionesDialogo {
@@ -144,7 +156,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--esp-2);
-  margin-top: var(--esp-5);
+  margin-top: var(--esp-3);
 }
 
 .bloqueDialogo {

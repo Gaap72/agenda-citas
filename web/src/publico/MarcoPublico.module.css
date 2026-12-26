@@ -61,7 +61,7 @@
 
 .detalle a:hover {
   text-decoration: underline;
-  color: var(--color-acento);
+  color: var(--color-enlace);
 }
 
 .ilustracion {

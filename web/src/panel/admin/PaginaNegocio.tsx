@@ -8,6 +8,8 @@ import { usarAvisos } from '../../componentes/Avisos.tsx';
 import { Boton } from '../../componentes/Boton.tsx';
 import { CampoSelector, CampoTexto } from '../../componentes/Campo.tsx';
 import { Alerta } from '../../componentes/Estados.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Admin.module.css';
@@ -23,6 +25,17 @@ const ZONAS_COMUNES = [
   'America/Lima',
   'America/Argentina/Buenos_Aires',
   'Europe/Madrid',
+] as const;
+
+const CONTROLES_NEGOCIO = [
+  'nombre',
+  'direccion',
+  'telefono',
+  'zonaHoraria',
+  'intervaloMin',
+  'antelacionMinimaMin',
+  'diasMaximos',
+  'horasCancelacion',
 ] as const;
 
 export function PaginaNegocio() {
@@ -48,13 +61,14 @@ export function PaginaNegocio() {
     mutationFn: api.admin.guardarNegocio,
     onSuccess: (actualizado) => {
       consultas.setQueryData(['panel', 'negocio'], actualizado);
-      void consultas.invalidateQueries({ queryKey: ['publico', 'negocio'] });
+      void invalidarPorCambio(consultas, 'negocio');
       notificar('Configuración del negocio guardada.');
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErrores(err.campos);
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(err.campos, CONTROLES_NEGOCIO);
+        setErrores(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudo guardar la configuración.');
@@ -75,8 +89,9 @@ export function PaginaNegocio() {
     };
     const validacion = esquemaNegocio.safeParse(entrada);
     if (!validacion.success) {
-      setErrores(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_NEGOCIO);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
     setErrores({});

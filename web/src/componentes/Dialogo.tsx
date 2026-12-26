@@ -12,54 +12,71 @@ export interface PropiedadesDialogo {
 }
 
 /**
- * Diálogo modal basado en el elemento nativo <dialog>, con devolución de foco al cerrar
- * y respaldo compatible con jsdom en pruebas.
+ * Diálogo modal basado en el elemento nativo <dialog>, con devolución de foco en la limpieza del
+ * efecto (funciona al cambiar `abierto` o al desmontarse) y cierre solo si el clic empezó en el fondo.
  */
 export function Dialogo({ abierto, titulo, alCerrar, ancho = false, children }: PropiedadesDialogo) {
   const ref = useRef<HTMLDialogElement | null>(null);
-  const focoPrevio = useRef<HTMLElement | null>(null);
   const idTitulo = useId();
 
   useEffect(() => {
+    if (!abierto) return;
     const el = ref.current;
     if (!el) return;
 
-    if (abierto) {
-      focoPrevio.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      if (!el.open) {
-        if (typeof el.showModal === 'function') {
-          el.showModal();
+    const focoPrevio = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!el.open) {
+      if (typeof el.showModal === 'function') {
+        el.showModal();
+      } else {
+        el.setAttribute('open', '');
+      }
+    }
+
+    return () => {
+      if (el.open) {
+        if (typeof el.close === 'function') {
+          el.close();
         } else {
-          el.setAttribute('open', '');
+          el.removeAttribute('open');
         }
       }
-    } else if (el.open) {
-      if (typeof el.close === 'function') {
-        el.close();
-      } else {
-        el.removeAttribute('open');
+      if (focoPrevio && focoPrevio.isConnected) {
+        focoPrevio.focus();
       }
-      focoPrevio.current?.focus();
-    }
+    };
   }, [abierto]);
 
   useEffect(() => {
+    if (!abierto) return;
     const el = ref.current;
     if (!el) return;
+
+    let empezoEnFondo = false;
+
     const alCancelar = (evento: Event) => {
       evento.preventDefault();
       alCerrar();
     };
-    const alClickFondo = (evento: MouseEvent) => {
-      if (evento.target === el) alCerrar();
+    const alPresionar = (evento: MouseEvent) => {
+      empezoEnFondo = evento.target === el;
     };
+    const alClickFondo = (evento: MouseEvent) => {
+      if (empezoEnFondo && evento.target === el) {
+        alCerrar();
+      }
+      empezoEnFondo = false;
+    };
+
     el.addEventListener('cancel', alCancelar);
+    el.addEventListener('mousedown', alPresionar);
     el.addEventListener('click', alClickFondo);
     return () => {
       el.removeEventListener('cancel', alCancelar);
+      el.removeEventListener('mousedown', alPresionar);
       el.removeEventListener('click', alClickFondo);
     };
-  }, [alCerrar]);
+  }, [abierto, alCerrar]);
 
   if (!abierto) return null;
 

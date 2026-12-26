@@ -1,27 +1,26 @@
-import type { Prisma } from '../generado/prisma/client.ts';
+import type { Accion } from '@agenda/compartido';
 import type { Bd, Tx } from '../bd.ts';
 
 export interface DatosAuditoria {
   usuarioId: string | null;
-  accion: string;
-  entidad: string;
+  accion: Accion;
   entidadId: string;
-  detalle?: Prisma.InputJsonObject;
+  /** Descripción breve para reconocer el registro («cita #12», nombre del servicio…). Sin teléfonos ni correos. */
+  asunto: string;
   fecha?: Date;
 }
 
 /**
  * Registra un cambio en la tabla de auditoría dentro de la misma transacción.
- * Nunca debe incluir contraseñas, tokens ni teléfonos en `detalle`.
+ * Nunca debe incluir contraseñas, tokens, teléfonos ni correos en `asunto`.
  */
 export async function registrarAuditoria(db: Bd | Tx, datos: DatosAuditoria): Promise<void> {
   await db.auditoria.create({
     data: {
       usuarioId: datos.usuarioId,
       accion: datos.accion,
-      entidad: datos.entidad,
       entidadId: datos.entidadId,
-      detalle: datos.detalle ?? {},
+      asunto: datos.asunto,
       ...(datos.fecha ? { fecha: datos.fecha } : {}),
     },
   });

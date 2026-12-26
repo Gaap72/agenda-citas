@@ -1,4 +1,3 @@
-import { formatearHora, sumarDias } from '@agenda/compartido';
 import type { Disponibilidad, FechaLocal } from '@agenda/compartido';
 import { useMemo, useState } from 'react';
 import { Boton } from '../componentes/Boton.tsx';
@@ -6,11 +5,14 @@ import { Esqueleto, EstadoError, EstadoVacio } from '../componentes/Estados.tsx'
 import { IconoDerecha, IconoIzquierda } from '../componentes/Iconos.tsx';
 import {
   NOMBRE_FRANJA,
+  fechaEnZonaLocal,
   formatearDiaCorto,
   formatearDiaLocal,
   formatearFechaCorta,
+  formatearHora,
   franjaDelDia,
   minutosEnZona,
+  sumarDiasLocal,
 } from '../lib/fechas.ts';
 import type { FranjaHoraria } from '../lib/fechas.ts';
 import estilos from './SelectorHorario.module.css';
@@ -27,6 +29,8 @@ export interface PropiedadesSelectorHorario {
   alReintentar: () => void;
   inicioSeleccionado: string | null;
   alElegirHueco: (inicioIso: string) => void;
+  /** Solo verdadero en la reserva nueva cuando se filtró por un profesional concreto. */
+  sugerirCualquierProfesional?: boolean;
 }
 
 const ORDEN_FRANJAS: readonly FranjaHoraria[] = ['manana', 'tarde', 'noche'];
@@ -43,10 +47,13 @@ export function SelectorHorario({
   alReintentar,
   inicioSeleccionado,
   alElegirHueco,
+  sugerirCualquierProfesional = false,
 }: PropiedadesSelectorHorario) {
-  const ultimaFecha = sumarDias(hoy, diasMaximos);
+  const ultimaFecha = sumarDiasLocal(hoy, diasMaximos);
   const diasDisponibles = useMemo(() => disponibilidad?.dias ?? [], [disponibilidad]);
-  const [diaElegido, setDiaElegido] = useState<FechaLocal | null>(null);
+  const [diaElegido, setDiaElegido] = useState<FechaLocal | null>(() =>
+    inicioSeleccionado ? fechaEnZonaLocal(inicioSeleccionado, zona) : null,
+  );
 
   const diaActual = useMemo(() => {
     if (!diasDisponibles.length) return null;
@@ -70,11 +77,11 @@ export function SelectorHorario({
   }, [diaActual, zona]);
 
   const puedeRetroceder = desde > hoy;
-  const siguienteDesde = sumarDias(desde, 7);
+  const siguienteDesde = sumarDiasLocal(desde, 7);
   const puedeAvanzar = siguienteDesde <= ultimaFecha;
 
   function irSemanaAnterior() {
-    const previo = sumarDias(desde, -7);
+    const previo = sumarDiasLocal(desde, -7);
     alCambiarDesde(previo < hoy ? hoy : previo);
   }
 
@@ -82,8 +89,9 @@ export function SelectorHorario({
     if (puedeAvanzar) alCambiarDesde(siguienteDesde);
   }
 
-  const finSemana = sumarDias(desde, 6);
-  const sinHuecosEnSemana = !cargando && !error && diasDisponibles.length > 0 && diasDisponibles.every((d) => d.huecos.length === 0);
+  const finSemana = sumarDiasLocal(desde, 6);
+  const sinHuecosEnSemana =
+    !cargando && !error && diasDisponibles.length > 0 && diasDisponibles.every((d) => d.huecos.length === 0);
 
   return (
     <div className={estilos.contenedor}>
@@ -99,7 +107,7 @@ export function SelectorHorario({
           Anterior
         </Boton>
         <span className={estilos.rangoSemana}>
-          {formatearFechaCorta(desde, zona)} – {formatearFechaCorta(finSemana, zona)}
+          {formatearFechaCorta(desde)} – {formatearFechaCorta(finSemana)}
         </span>
         <Boton
           variante="secundario"
@@ -137,10 +145,10 @@ export function SelectorHorario({
           <fieldset className={estilos.dias}>
             <legend className="sr-only">Días de la semana</legend>
             {diasDisponibles.map((dia) => {
-              const { semana, numero } = formatearDiaCorto(dia.fecha, zona);
+              const { semana, numero } = formatearDiaCorto(dia.fecha);
               const tieneHuecos = dia.huecos.length > 0;
               const seleccionado = dia.fecha === diaActual?.fecha;
-              const etiquetaCompleta = `${formatearDiaLocal(dia.fecha, zona)}, ${
+              const etiquetaCompleta = `${formatearDiaLocal(dia.fecha)}, ${
                 tieneHuecos ? `${dia.huecos.length} horarios disponibles` : 'sin horarios disponibles'
               }`;
               return (
@@ -170,7 +178,11 @@ export function SelectorHorario({
           {sinHuecosEnSemana ? (
             <EstadoVacio
               titulo="Sin horarios esta semana"
-              descripcion="No quedan espacios disponibles en estos siete días. Prueba con la semana siguiente o elige «Me da igual» en profesional."
+              descripcion={
+                sugerirCualquierProfesional
+                  ? 'No quedan espacios disponibles en estos siete días. Prueba con la semana siguiente o elige «Me da igual» en profesional.'
+                  : 'No quedan espacios disponibles en estos siete días. Prueba con la semana siguiente.'
+              }
               accion={
                 puedeAvanzar ? (
                   <Boton variante="secundario" onClick={irSemanaSiguiente}>

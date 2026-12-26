@@ -17,7 +17,9 @@ import { CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta, Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
 import { IconoBasura, IconoMas } from '../../componentes/Iconos.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
 import { COLORES_EQUIPO_SUGERIDOS, textoContraste } from '../../lib/color.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Admin.module.css';
@@ -30,6 +32,27 @@ interface TramoEditable {
 }
 
 let contadorTramo = 1;
+
+const CONTROLES_PROFESIONAL = ['nombre', 'orden', 'color'] as const;
+
+function formatearErroresHorarios(
+  mapa: Record<string, string>,
+  tramos: readonly TramoEditable[],
+): Record<string, string> {
+  const resultado: Record<string, string> = {};
+  for (const [clave, mensaje] of Object.entries(mapa)) {
+    const coincidencia = /^horarios\.(\d+)\./.exec(clave);
+    if (coincidencia) {
+      const idx = Number(coincidencia[1]);
+      const tramo = tramos[idx];
+      const dia = tramo ? (DIAS_SEMANA[tramo.diaSemana - 1] ?? `tramo ${idx + 1}`) : `tramo ${idx + 1}`;
+      resultado[clave] = `Horario de ${dia.toLowerCase()}: ${mensaje}`;
+    } else {
+      resultado[clave] = mensaje;
+    }
+  }
+  return resultado;
+}
 
 function DialogoProfesional({
   profesional,
@@ -66,15 +89,16 @@ function DialogoProfesional({
     mutationFn: (datos: Parameters<typeof api.admin.crearProfesional>[0]) =>
       profesional ? api.admin.editarProfesional(profesional.id, datos) : api.admin.crearProfesional(datos),
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['panel', 'profesionales'] });
-      void consultas.invalidateQueries({ queryKey: ['publico', 'servicios'] });
+      void invalidarPorCambio(consultas, 'profesional');
       notificar(profesional ? 'Profesional actualizado.' : 'Profesional agregado.');
       alCerrar();
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErrores(err.campos);
-        setErrorGeneral(null);
+        const enriquecidos = formatearErroresHorarios(err.campos, tramos);
+        const separados = separarErroresCampo(enriquecidos, CONTROLES_PROFESIONAL);
+        setErrores(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudo guardar al profesional.');
@@ -108,10 +132,12 @@ function DialogoProfesional({
     evento.preventDefault();
     const horariosConvertidos: { diaSemana: number; inicioMin: number; finMin: number }[] = [];
     for (const t of tramos) {
-      const ini = horaAMinutos(t.inicio);
-      const fin = horaAMinutos(t.fin);
+      const ini = horaAMinutos(t.inicio.trim());
+      const fin = horaAMinutos(t.fin.trim());
       if (ini === null || fin === null) {
-        setErrorGeneral('Revisa que todos los horarios tengan formato HH:MM.');
+        const dia = DIAS_SEMANA[t.diaSemana - 1]?.toLowerCase() ?? 'la semana';
+        setErrores({});
+        setErrorGeneral(`Revisa el horario de ${dia}: usa formato 24 h (HH:MM, hasta 24:00).`);
         return;
       }
       horariosConvertidos.push({ diaSemana: t.diaSemana, inicioMin: ini, finMin: fin });
@@ -128,9 +154,10 @@ function DialogoProfesional({
 
     const validacion = esquemaProfesional.safeParse(entrada);
     if (!validacion.success) {
-      const mapa = camposConError(validacion.error);
-      setErrores(mapa);
-      setErrorGeneral(mapa.horarios ?? mapa._ ?? null);
+      const mapa = formatearErroresHorarios(camposConError(validacion.error), tramos);
+      const separados = separarErroresCampo(mapa, CONTROLES_PROFESIONAL);
+      setErrores(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
 
@@ -175,7 +202,7 @@ function DialogoProfesional({
               type="color"
               value={color}
               onChange={(e) => setColor(e.target.value)}
-              style={{ width: 44, height: 36, padding: 2, border: '1px solid var(--color-borde-fuerte)', borderRadius: 6 }}
+              style={{ width: 44, height: 44, padding: 2, border: '1px solid var(--color-borde-fuerte)', borderRadius: 6 }}
             />
             {COLORES_EQUIPO_SUGERIDOS.map((c) => (
               <button
@@ -194,6 +221,11 @@ function DialogoProfesional({
               Vista previa
             </span>
           </div>
+          {errores.color ? (
+            <p role="alert" style={{ color: 'var(--color-error)', fontSize: 'var(--tam-xs)', marginTop: 4 }}>
+              {errores.color}
+            </p>
+          ) : null}
         </div>
 
         <label className={estilos.casilla}>
@@ -221,7 +253,7 @@ function DialogoProfesional({
 
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <legend style={{ fontSize: 'var(--tam-sm)', fontWeight: 600, marginBottom: 6 }}>
-            Horario semanal (puedes añadir varios tramos por día)
+            Horario semanal (formato 24 h, por ejemplo 09:00 a 20:00 o 24:00)
           </legend>
           {DIAS_SEMANA.map((nombreDia, indice) => {
             const numDia = indice + 1;
@@ -245,8 +277,11 @@ function DialogoProfesional({
                       </label>
                       <input
                         id={`tramo-ini-${t.id}`}
-                        type="time"
-                        className={estilos.inputHora}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        placeholder="09:00"
+                        className={`${estilos.inputHora} cifras`}
                         value={t.inicio}
                         onChange={(e) => actualizarTramo(t.id, 'inicio', e.target.value)}
                       />
@@ -256,8 +291,11 @@ function DialogoProfesional({
                       </label>
                       <input
                         id={`tramo-fin-${t.id}`}
-                        type="time"
-                        className={estilos.inputHora}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        placeholder="20:00"
+                        className={`${estilos.inputHora} cifras`}
                         value={t.fin}
                         onChange={(e) => actualizarTramo(t.id, 'fin', e.target.value)}
                       />

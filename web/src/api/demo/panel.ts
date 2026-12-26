@@ -8,8 +8,10 @@ import {
   esquemaRangoCitas,
   limitesDelDia,
   seSolapan,
+  terminoBusqueda,
+  textoBusquedaCliente,
 } from '@agenda/compartido';
-import type { Bloqueo, ClienteDetalle, ClienteResumen } from '@agenda/compartido';
+import type { Accion, Bloqueo, ClienteDetalle, ClienteResumen, EstadoCita } from '@agenda/compartido';
 import { ErrorApi } from '../api.ts';
 import type { Api } from '../api.ts';
 import {
@@ -20,17 +22,27 @@ import {
   registrarAuditoria,
   requerirSesion,
   validar,
+  validarUuid,
 } from './estado.ts';
 import type { CitaGuardada, ContextoDemo, EstadoDemo, UsuarioGuardado } from './estado.ts';
 import { calcularResumen } from './resumen.ts';
 
 const CLIENTES_POR_PAGINA = 20;
 
-function normalizarBusqueda(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+function compararAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function accionPorEstado(estado: EstadoCita): Accion {
+  if (estado === 'CANCELADA') return 'CITA_CANCELADA';
+  if (estado === 'ATENDIDA') return 'CITA_ATENDIDA';
+  if (estado === 'NO_ASISTIO') return 'CITA_NO_ASISTIO';
+  return 'CITA_REABIERTA';
+}
+
+function asuntoBloqueo(motivo: string, nombreProfesional: string | null): string {
+  if (motivo) return motivo;
+  return nombreProfesional ? `bloqueo de ${nombreProfesional}` : 'cierre del negocio';
 }
 
 function verificarHuecoLibreEnPanel(
@@ -42,6 +54,15 @@ function verificarHuecoLibreEnPanel(
 ): void {
   const intervalo = { inicio, fin };
 
+  const chocaBloqueo = estado.bloqueos.some(
+    (b) =>
+      (b.profesionalId === null || b.profesionalId === profesionalId) &&
+      seSolapan({ inicio: new Date(b.inicio), fin: new Date(b.fin) }, intervalo),
+  );
+  if (chocaBloqueo) {
+    throw new ErrorApi('HUECO_OCUPADO', 'Ese horario coincide con un bloqueo');
+  }
+
   const chocaCita = estado.citas.some(
     (c) =>
       c.id !== excluirCitaId &&
@@ -50,16 +71,7 @@ function verificarHuecoLibreEnPanel(
       seSolapan({ inicio: new Date(c.inicio), fin: new Date(c.fin) }, intervalo),
   );
   if (chocaCita) {
-    throw new ErrorApi('HUECO_OCUPADO', 'Ese horario se empalma con otra cita');
-  }
-
-  const chocaBloqueo = estado.bloqueos.some(
-    (b) =>
-      (b.profesionalId === null || b.profesionalId === profesionalId) &&
-      seSolapan({ inicio: new Date(b.inicio), fin: new Date(b.fin) }, intervalo),
-  );
-  if (chocaBloqueo) {
-    throw new ErrorApi('HUECO_OCUPADO', 'Ese horario coincide con un bloqueo');
+    throw new ErrorApi('HUECO_OCUPADO', 'El profesional ya tiene otra cita en ese horario');
   }
 }
 
@@ -97,23 +109,22 @@ function construirClienteDetalle(estado: EstadoDemo, clienteId: string, usuario:
 export function crearPanel(ctx: ContextoDemo): Api['panel'] {
   return {
     agenda(rango) {
-      return ctx.leer((estado) => {
-        const usuario = requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        const usuario = requerirSesion(estado, ahora, tokenSesion);
         const entrada = validar(esquemaRangoCitas, rango);
-
-        const inicioRango = limitesDelDia(entrada.desde, estado.negocio.zonaHoraria).inicio;
-        const finRango = limitesDelDia(entrada.hasta, estado.negocio.zonaHoraria).fin;
-        const intervaloRango = { inicio: inicioRango, fin: finRango };
 
         if (usuario.rol === 'EMPLEADO') {
           if (!usuario.profesionalId) {
             return { citas: [], bloqueos: [] };
           }
           if (entrada.profesionalId && entrada.profesionalId !== usuario.profesionalId) {
-            throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
+            return { citas: [], bloqueos: [] };
           }
         }
 
+        const inicioRango = limitesDelDia(entrada.desde, estado.negocio.zonaHoraria).inicio;
+        const finRango = limitesDelDia(entrada.hasta, estado.negocio.zonaHoraria).fin;
+        const intervaloRango = { inicio: inicioRango, fin: finRango };
         const profesionalFiltro = usuario.rol === 'EMPLEADO' ? usuario.profesionalId : entrada.profesionalId;
 
         const citas = estado.citas
@@ -122,7 +133,7 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
             if (entrada.estado && c.estado !== entrada.estado) return false;
             return seSolapan({ inicio: new Date(c.inicio), fin: new Date(c.fin) }, intervaloRango);
           })
-          .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))
+          .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio) || a.folio - b.folio)
           .map((c) => aCitaPanel(estado, c));
 
         const bloqueos = estado.bloqueos
@@ -137,21 +148,33 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     crearCita(datos) {
-      return ctx.mutar((estado, ahora) => {
-        const usuario = requerirSesion(estado);
+      return ctx.mutar((estado, ahora, sesion) => {
+        const usuario = requerirSesion(estado, ahora, sesion.token());
         const entrada = validar(esquemaCrearCita, datos);
 
-        if (usuario.rol === 'EMPLEADO' && entrada.profesionalId !== usuario.profesionalId) {
-          throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
+        if (usuario.rol === 'EMPLEADO') {
+          if (!usuario.profesionalId || entrada.profesionalId !== usuario.profesionalId) {
+            throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
+          }
         }
 
         const servicio = estado.servicios.find((s) => s.id === entrada.servicioId);
         if (!servicio) {
           throw new ErrorApi('NO_ENCONTRADO', 'Servicio no encontrado');
         }
+        if (!servicio.activo) {
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No se pueden agendar citas con un servicio inactivo');
+        }
+
         const profesional = estado.profesionales.find((p) => p.id === entrada.profesionalId);
         if (!profesional) {
           throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
+        }
+        if (!profesional.activo) {
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No se pueden agendar citas con un profesional inactivo');
+        }
+        if (!profesional.servicioIds.includes(servicio.id)) {
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Ese profesional no ofrece el servicio seleccionado');
         }
 
         const inicio = new Date(entrada.inicio);
@@ -172,7 +195,8 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
           estado: 'CONFIRMADA',
           origen: 'PANEL',
           token: nuevoToken(),
-          notas: entrada.notas,
+          notas: '',
+          notasInternas: entrada.notasInternas,
           creadaEn: ahora.toISOString(),
           canceladaEn: null,
         };
@@ -182,10 +206,9 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario,
-          accion: 'CREAR_CITA',
-          entidad: 'cita',
+          accion: 'CITA_CREADA',
           entidadId: cita.id,
-          detalle: { folio: cita.folio, origen: 'PANEL' },
+          asunto: `cita #${cita.folio}`,
         });
 
         return aCitaPanel(estado, cita);
@@ -193,11 +216,12 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     editarCita(id, cambios) {
-      return ctx.mutar((estado, ahora) => {
-        const usuario = requerirSesion(estado);
+      return ctx.mutar((estado, ahora, sesion) => {
+        const usuario = requerirSesion(estado, ahora, sesion.token());
+        const idValido = validarUuid(id);
         const entrada = validar(esquemaEditarCita, cambios);
 
-        const cita = estado.citas.find((c) => c.id === id);
+        const cita = estado.citas.find((c) => c.id === idValido);
         if (!cita) {
           throw new ErrorApi('NO_ENCONTRADO', 'Cita no encontrada');
         }
@@ -211,39 +235,48 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
           }
         }
 
-        if (entrada.estado !== undefined && entrada.estado !== cita.estado) {
-          if (!TRANSICIONES[cita.estado].includes(entrada.estado)) {
-            throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Ese cambio de estado no está permitido');
-          }
-        }
-
+        const estadoAnterior = cita.estado;
+        const notasInternasAnterior = cita.notasInternas;
         const estadoFinal = entrada.estado ?? cita.estado;
-        const cambiaHorarioOProfesional = entrada.inicio !== undefined || entrada.profesionalId !== undefined;
-
-        if (cita.estado === 'CANCELADA' && cambiaHorarioOProfesional) {
-          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No se puede reprogramar una cita cancelada');
-        }
-
-        const nuevoInicio = new Date(entrada.inicio ?? cita.inicio);
-        if (
-          (estadoFinal === 'ATENDIDA' || estadoFinal === 'NO_ASISTIO') &&
-          nuevoInicio.getTime() > ahora.getTime()
-        ) {
-          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No puedes marcar así una cita que aún no empieza');
-        }
-
-        const nuevoProfesionalId = entrada.profesionalId ?? cita.profesionalId;
-        if (entrada.profesionalId !== undefined) {
-          const existeProfesional = estado.profesionales.some((p) => p.id === entrada.profesionalId);
-          if (!existeProfesional) {
-            throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
-          }
-        }
-
+        const nuevoInicio = entrada.inicio !== undefined ? new Date(entrada.inicio) : new Date(cita.inicio);
         const duracionMs = Date.parse(cita.fin) - Date.parse(cita.inicio);
         const nuevoFin = new Date(nuevoInicio.getTime() + duracionMs);
+        const nuevoProfesionalId = entrada.profesionalId ?? cita.profesionalId;
+        const cambiaHora = entrada.inicio !== undefined && nuevoInicio.getTime() !== Date.parse(cita.inicio);
+        const cambiaProfesional = entrada.profesionalId !== undefined && nuevoProfesionalId !== cita.profesionalId;
+        const mueveHorario = entrada.inicio !== undefined || entrada.profesionalId !== undefined;
 
-        if (cambiaHorarioOProfesional && estadoFinal !== 'CANCELADA') {
+        if (entrada.estado !== undefined && entrada.estado !== cita.estado) {
+          if (!TRANSICIONES[cita.estado].includes(entrada.estado)) {
+            throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No se puede cambiar la cita a ese estado');
+          }
+        }
+
+        if (cita.estado === 'CANCELADA' && mueveHorario) {
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Una cita cancelada no se puede mover');
+        }
+
+        if ((estadoFinal === 'ATENDIDA' || estadoFinal === 'NO_ASISTIO') && nuevoInicio.getTime() > ahora.getTime()) {
+          throw new ErrorApi(
+            'CAMBIO_NO_PERMITIDO',
+            'No se puede marcar como atendida o no asistió una cita que aún no empieza',
+          );
+        }
+
+        if (cambiaProfesional) {
+          const profesional = estado.profesionales.find((p) => p.id === nuevoProfesionalId);
+          if (!profesional) {
+            throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
+          }
+          if (!profesional.activo) {
+            throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'No se puede asignar una cita a un profesional inactivo');
+          }
+          if (!profesional.servicioIds.includes(cita.servicioId)) {
+            throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Ese profesional no ofrece el servicio de la cita');
+          }
+        }
+
+        if (mueveHorario && estadoFinal !== 'CANCELADA') {
           verificarHuecoLibreEnPanel(estado, nuevoProfesionalId, nuevoInicio, nuevoFin, cita.id);
         }
 
@@ -254,8 +287,8 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
         if (entrada.profesionalId !== undefined) {
           cita.profesionalId = nuevoProfesionalId;
         }
-        if (entrada.notas !== undefined) {
-          cita.notas = entrada.notas;
+        if (entrada.notasInternas !== undefined) {
+          cita.notasInternas = entrada.notasInternas;
         }
         if (entrada.estado !== undefined) {
           cita.estado = entrada.estado;
@@ -264,67 +297,70 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
           }
         }
 
-        registrarAuditoria(estado, {
-          fecha: ahora,
-          usuario,
-          accion: 'EDITAR_CITA',
-          entidad: 'cita',
-          entidadId: cita.id,
-          detalle: { folio: cita.folio, cambios: entrada },
-        });
+        const acciones: Accion[] = [];
+        if (entrada.estado !== undefined && entrada.estado !== estadoAnterior) {
+          acciones.push(accionPorEstado(entrada.estado));
+        }
+        if (cambiaHora || cambiaProfesional) {
+          acciones.push('CITA_REPROGRAMADA');
+        }
+        if (entrada.notasInternas !== undefined && entrada.notasInternas !== notasInternasAnterior) {
+          acciones.push('CITA_ANOTADA');
+        }
+
+        const asunto = `cita #${cita.folio}`;
+        for (const accion of acciones) {
+          registrarAuditoria(estado, {
+            fecha: ahora,
+            usuario,
+            accion,
+            entidadId: cita.id,
+            asunto,
+          });
+        }
 
         return aCitaPanel(estado, cita);
       });
     },
 
     clientes(consulta) {
-      return ctx.leer((estado) => {
-        const usuario = requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        const usuario = requerirSesion(estado, ahora, tokenSesion);
         const entrada = validar(esquemaBuscarClientes, consulta);
 
-        const busqueda = normalizarBusqueda(entrada.buscar);
-        const digitos = entrada.buscar.replace(/\D/g, '');
+        if (usuario.rol === 'EMPLEADO' && !usuario.profesionalId) {
+          return { clientes: [], total: 0, pagina: entrada.pagina, porPagina: CLIENTES_POR_PAGINA };
+        }
 
-        const resumenes: ClienteResumen[] = [];
+        const termino = terminoBusqueda(entrada.buscar);
+
+        const filas: { busqueda: string; resumen: ClienteResumen }[] = [];
         for (const cliente of estado.clientes) {
           const citas = citasVisiblesDeCliente(estado, cliente.id, usuario);
           if (usuario.rol === 'EMPLEADO' && citas.length === 0) continue;
 
-          if (busqueda) {
-            const coincideNombre = normalizarBusqueda(cliente.nombre).includes(busqueda);
-            const coincideCorreo = cliente.correo ? normalizarBusqueda(cliente.correo).includes(busqueda) : false;
-            const coincideTelefono =
-              cliente.telefono.toLowerCase().includes(busqueda) ||
-              (digitos.length > 0 && cliente.telefono.replace(/\D/g, '').includes(digitos));
-            if (!coincideNombre && !coincideCorreo && !coincideTelefono) continue;
-          }
+          const busqueda = textoBusquedaCliente(cliente);
+          if (termino && !busqueda.includes(termino)) continue;
 
-          resumenes.push({
-            id: cliente.id,
-            nombre: cliente.nombre,
-            telefono: cliente.telefono,
-            correo: cliente.correo,
-            totalCitas: citas.length,
-            ultimaCita: citas[0]?.inicio ?? null,
+          filas.push({
+            busqueda,
+            resumen: {
+              id: cliente.id,
+              nombre: cliente.nombre,
+              telefono: cliente.telefono,
+              correo: cliente.correo,
+              totalCitas: citas.length,
+              ultimaCita: citas[0]?.inicio ?? null,
+            },
           });
         }
 
-        resumenes.sort((a, b) => {
-          if (a.ultimaCita && b.ultimaCita) {
-            const diff = Date.parse(b.ultimaCita) - Date.parse(a.ultimaCita);
-            if (diff !== 0) return diff;
-          } else if (a.ultimaCita) {
-            return -1;
-          } else if (b.ultimaCita) {
-            return 1;
-          }
-          return a.nombre.localeCompare(b.nombre, 'es');
-        });
+        filas.sort((a, b) => compararAscii(a.busqueda, b.busqueda) || compararAscii(a.resumen.id, b.resumen.id));
 
         const inicioPagina = (entrada.pagina - 1) * CLIENTES_POR_PAGINA;
         return {
-          clientes: resumenes.slice(inicioPagina, inicioPagina + CLIENTES_POR_PAGINA),
-          total: resumenes.length,
+          clientes: filas.slice(inicioPagina, inicioPagina + CLIENTES_POR_PAGINA).map((f) => f.resumen),
+          total: filas.length,
           pagina: entrada.pagina,
           porPagina: CLIENTES_POR_PAGINA,
         };
@@ -332,18 +368,20 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     cliente(id) {
-      return ctx.leer((estado) => {
-        const usuario = requerirSesion(estado);
-        return construirClienteDetalle(estado, id, usuario);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        const usuario = requerirSesion(estado, ahora, tokenSesion);
+        const idValido = validarUuid(id);
+        return construirClienteDetalle(estado, idValido, usuario);
       });
     },
 
     editarCliente(id, datos) {
-      return ctx.mutar((estado, ahora) => {
-        const usuario = requerirSesion(estado);
+      return ctx.mutar((estado, ahora, sesion) => {
+        const usuario = requerirSesion(estado, ahora, sesion.token());
+        const idValido = validarUuid(id);
         const entrada = validar(esquemaEditarCliente, datos);
 
-        const cliente = estado.clientes.find((c) => c.id === id);
+        const cliente = estado.clientes.find((c) => c.id === idValido);
         if (!cliente) {
           throw new ErrorApi('NO_ENCONTRADO', 'Cliente no encontrado');
         }
@@ -358,10 +396,9 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario,
-          accion: 'EDITAR_CLIENTE',
-          entidad: 'cliente',
+          accion: 'CLIENTE_EDITADO',
           entidadId: cliente.id,
-          detalle: { nombre: cliente.nombre },
+          asunto: cliente.nombre,
         });
 
         return construirClienteDetalle(estado, cliente.id, usuario);
@@ -369,35 +406,41 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     crearBloqueo(datos) {
-      return ctx.mutar((estado, ahora) => {
-        const usuario = requerirSesion(estado);
+      return ctx.mutar((estado, ahora, sesion) => {
+        const usuario = requerirSesion(estado, ahora, sesion.token());
         const entrada = validar(esquemaBloqueo, datos);
 
         if (usuario.rol === 'EMPLEADO') {
           if (entrada.profesionalId === null) {
-            throw new ErrorApi('SIN_PERMISO', 'Solo un administrador puede cerrar todo el negocio');
+            throw new ErrorApi('SIN_PERMISO', 'Solo un administrador puede crear bloqueos de todo el negocio');
           }
           if (!usuario.profesionalId || entrada.profesionalId !== usuario.profesionalId) {
             throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
           }
         }
 
+        let nombreProfesional: string | null = null;
         if (entrada.profesionalId !== null) {
-          const existeProfesional = estado.profesionales.some((p) => p.id === entrada.profesionalId);
-          if (!existeProfesional) {
+          const profesional = estado.profesionales.find((p) => p.id === entrada.profesionalId);
+          if (!profesional) {
             throw new ErrorApi('NO_ENCONTRADO', 'Profesional no encontrado');
           }
+          nombreProfesional = profesional.nombre;
         }
 
         const intervalo = { inicio: new Date(entrada.inicio), fin: new Date(entrada.fin) };
-        const pisaConfirmada = estado.citas.some(
+        const citasEncimadas = estado.citas.filter(
           (c) =>
             c.estado === 'CONFIRMADA' &&
             (entrada.profesionalId === null || c.profesionalId === entrada.profesionalId) &&
             seSolapan({ inicio: new Date(c.inicio), fin: new Date(c.fin) }, intervalo),
-        );
-        if (pisaConfirmada) {
-          throw new ErrorApi('HUECO_OCUPADO', 'Hay citas confirmadas en ese horario');
+        ).length;
+        if (citasEncimadas > 0) {
+          const mensaje =
+            citasEncimadas === 1
+              ? 'Hay 1 cita confirmada en ese horario'
+              : `Hay ${citasEncimadas} citas confirmadas en ese horario`;
+          throw new ErrorApi('HUECO_OCUPADO', mensaje);
         }
 
         const bloqueo: Bloqueo = {
@@ -412,10 +455,9 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario,
-          accion: 'CREAR_BLOQUEO',
-          entidad: 'bloqueo',
+          accion: 'BLOQUEO_CREADO',
           entidadId: bloqueo.id,
-          detalle: { profesionalId: bloqueo.profesionalId, inicio: bloqueo.inicio, fin: bloqueo.fin },
+          asunto: asuntoBloqueo(bloqueo.motivo, nombreProfesional),
         });
 
         return bloqueo;
@@ -423,39 +465,43 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     borrarBloqueo(id) {
-      return ctx.mutar((estado, ahora) => {
-        const usuario = requerirSesion(estado);
-        const indice = estado.bloqueos.findIndex((b) => b.id === id);
+      return ctx.mutar((estado, ahora, sesion) => {
+        const usuario = requerirSesion(estado, ahora, sesion.token());
+        const idValido = validarUuid(id);
+
+        if (usuario.rol === 'EMPLEADO' && !usuario.profesionalId) {
+          throw new ErrorApi('NO_ENCONTRADO', 'Bloqueo no encontrado');
+        }
+
+        const indice = estado.bloqueos.findIndex((b) => b.id === idValido);
         if (indice === -1) {
           throw new ErrorApi('NO_ENCONTRADO', 'Bloqueo no encontrado');
         }
         const bloqueo = estado.bloqueos[indice]!;
 
-        if (usuario.rol === 'EMPLEADO') {
-          if (bloqueo.profesionalId === null) {
-            throw new ErrorApi('SIN_PERMISO', 'Solo un administrador puede borrar un cierre general');
-          }
-          if (!usuario.profesionalId || bloqueo.profesionalId !== usuario.profesionalId) {
-            throw new ErrorApi('NO_ENCONTRADO', 'Bloqueo no encontrado');
-          }
+        if (usuario.rol === 'EMPLEADO' && bloqueo.profesionalId !== usuario.profesionalId) {
+          throw new ErrorApi('NO_ENCONTRADO', 'Bloqueo no encontrado');
         }
+
+        const nombreProfesional = bloqueo.profesionalId
+          ? (estado.profesionales.find((p) => p.id === bloqueo.profesionalId)?.nombre ?? null)
+          : null;
 
         estado.bloqueos.splice(indice, 1);
 
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario,
-          accion: 'BORRAR_BLOQUEO',
-          entidad: 'bloqueo',
+          accion: 'BLOQUEO_BORRADO',
           entidadId: bloqueo.id,
-          detalle: { motivo: bloqueo.motivo },
+          asunto: asuntoBloqueo(bloqueo.motivo, nombreProfesional),
         });
       });
     },
 
     resumen(rango) {
-      return ctx.leer((estado) => {
-        const usuario = requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        const usuario = requerirSesion(estado, ahora, tokenSesion);
         const entrada = validar(esquemaRangoCitas, { desde: rango.desde, hasta: rango.hasta });
 
         return calcularResumen({
@@ -472,15 +518,15 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     servicios() {
-      return ctx.leer((estado) => {
-        requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        requerirSesion(estado, ahora, tokenSesion);
         return [...estado.servicios].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
       });
     },
 
     profesionales() {
-      return ctx.leer((estado) => {
-        const usuario = requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        const usuario = requerirSesion(estado, ahora, tokenSesion);
         const lista =
           usuario.rol === 'EMPLEADO'
             ? estado.profesionales.filter((p) => p.id === usuario.profesionalId)
@@ -490,8 +536,8 @@ export function crearPanel(ctx: ContextoDemo): Api['panel'] {
     },
 
     negocio() {
-      return ctx.leer((estado) => {
-        requerirSesion(estado);
+      return ctx.leer((estado, ahora, tokenSesion) => {
+        requerirSesion(estado, ahora, tokenSesion);
         return estado.negocio;
       });
     },

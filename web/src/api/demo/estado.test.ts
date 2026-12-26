@@ -1,6 +1,7 @@
 import { USUARIOS_DEMO } from '@agenda/compartido';
 import { describe, expect, it } from 'vitest';
-import { CLAVE_ALMACEN } from './estado.ts';
+import { doblarLinea } from './calendario.ts';
+import { CLAVE_ALMACEN, MAX_AUDITORIA } from './estado.ts';
 import type { AlmacenDemo } from './estado.ts';
 import { crearApiDemo } from './index.ts';
 
@@ -18,10 +19,10 @@ function crearAlmacenMemoria(): AlmacenDemo & { mapa: Map<string, string> } {
   };
 }
 
-describe('API demo — persistencia, recuperación, copias y varias pestañas', () => {
+describe('API demo — persistencia, recuperación, copias y caducidad', () => {
   const [adminDemo] = USUARIOS_DEMO;
 
-  it('regenera el estado si localStorage está dañado o la semilla supera 3 días', async () => {
+  it('regenera el estado si localStorage está dañado, tiene formato antiguo o la semilla supera 3 días', async () => {
     const almacen = crearAlmacenMemoria();
     almacen.setItem(CLAVE_ALMACEN, '{json-roto');
 
@@ -30,6 +31,7 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
 
     const negocio = await api.publico.negocio();
     expect(negocio.nombre).toBe('Estética Flamboyán');
+    expect(negocio.modoDemo).toBe(true);
 
     // Modificamos el nombre del negocio.
     await api.sesion.entrar({ correo: adminDemo.correo, clave: adminDemo.clave });
@@ -49,6 +51,26 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
     // También regenera si la estructura JSON es inválida aunque sea JSON sintácticamente válido.
     almacen.setItem(CLAVE_ALMACEN, JSON.stringify({ version: 999, basura: true }));
     expect((await api.publico.negocio()).nombre).toBe('Estética Flamboyán');
+
+    // Regenera si había un estado de una versión previa sin `sesiones` o sin `notasInternas`.
+    almacen.setItem(
+      CLAVE_ALMACEN,
+      JSON.stringify({
+        version: 1,
+        semillaCreadaEn: reloj.toISOString(),
+        sesionUsuarioId: null,
+        siguienteFolio: 1,
+        negocio: completo,
+        servicios: [],
+        profesionales: [],
+        clientes: [],
+        citas: [],
+        bloqueos: [],
+        usuarios: [],
+        auditoria: [],
+      }),
+    );
+    expect((await api.publico.servicios()).length).toBe(6);
   });
 
   it('funciona en memoria si el almacenamiento está bloqueado o lleno al guardar', async () => {
@@ -81,7 +103,7 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
       ahora: () => new Date('2027-01-06T15:00:00Z'),
       retardoMs: 0,
     });
-    await apiInicial.publico.negocio(); // Guarda semilla inicial en almacenLleno.
+    await apiInicial.publico.negocio();
 
     const almacenSoloLectura: AlmacenDemo = {
       getItem: (k) => almacenLleno.getItem(k),
@@ -97,11 +119,10 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
     });
     await apiCuota.sesion.entrar({ correo: adminDemo.correo, clave: adminDemo.clave });
     await apiCuota.admin.guardarNegocio({ ...neg, nombre: 'Sin Cuota Pero Vivo' });
-    // No debe revertirse al snapshot viejo de getItem.
     expect((await apiCuota.publico.negocio()).nombre).toBe('Sin Cuota Pero Vivo');
   });
 
-  it('relee el estado antes de cada operación para sincronizar varias pestañas y reinicia limpio', async () => {
+  it('relee el estado antes de cada operación para sincronizar pestañas y reinicia limpio', async () => {
     const almacen = crearAlmacenMemoria();
     const reloj = () => new Date('2027-01-06T15:00:00Z');
     const pestanaA = crearApiDemo({ almacen, ahora: reloj, retardoMs: 0 });
@@ -111,7 +132,7 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
     const negocio = await pestanaA.panel.negocio();
     await pestanaA.admin.guardarNegocio({ ...negocio, nombre: 'Actualizado en A' });
 
-    // Pestaña B ve de inmediato el cambio hecho por A.
+    // Pestaña B ve de inmediato el cambio y la sesión del mismo navegador.
     expect((await pestanaB.publico.negocio()).nombre).toBe('Actualizado en A');
     expect((await pestanaB.sesion.actual())?.correo).toBe(adminDemo.correo);
 
@@ -155,7 +176,7 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
 
     await expect(
       api.publico.reservar({
-        servicioId: '00000000-0000-4000-8000-000000000001',
+        servicioId: '00000001-0000-4000-8000-000000000001',
         profesionalId: null,
         inicio: '2027-01-06T15:00:00Z',
         cliente: { nombre: 'Fallo', telefono: '1', correo: '' },
@@ -163,5 +184,30 @@ describe('API demo — persistencia, recuperación, copias y varias pestañas', 
     ).rejects.toMatchObject({ codigo: 'DATOS_NO_VALIDOS' });
 
     expect(almacen.getItem(CLAVE_ALMACEN)).toBe(antes);
+  });
+
+  it('limita la auditoría almacenada a MAX_AUDITORIA entradas y dobla líneas UTF-8 a 75 octetos', async () => {
+    const api = crearApiDemo({
+      almacen: crearAlmacenMemoria(),
+      ahora: () => new Date('2027-01-06T15:00:00Z'),
+      retardoMs: 0,
+    });
+    await api.sesion.entrar({ correo: adminDemo.correo, clave: adminDemo.clave });
+    const negocio = await api.panel.negocio();
+
+    for (let i = 0; i < MAX_AUDITORIA + 15; i += 1) {
+      await api.admin.guardarNegocio({ ...negocio, nombre: `Estética ${i}` });
+    }
+    const auditoria = await api.admin.auditoria();
+    expect(auditoria).toHaveLength(MAX_AUDITORIA);
+    expect(auditoria[0]!.asunto).toBe(`Estética ${MAX_AUDITORIA + 14}`);
+
+    const codificador = new TextEncoder();
+    const lineaLarga = `SUMMARY:${'áéíóúñ—'.repeat(20)}`;
+    const doblada = doblarLinea(lineaLarga);
+    for (const parte of doblada.split('\r\n')) {
+      expect(codificador.encode(parte).length).toBeLessThanOrEqual(75);
+    }
+    expect(doblada.replaceAll('\r\n ', '')).toBe(lineaLarga);
   });
 });

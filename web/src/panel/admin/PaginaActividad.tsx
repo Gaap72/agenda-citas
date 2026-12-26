@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { usarApi } from '../../api/contexto.tsx';
 import { Esqueleto, EstadoError, EstadoVacio } from '../../componentes/Estados.tsx';
 import { describirAuditoria } from '../../lib/auditoria.ts';
-import { formatearFechaHora } from '../../lib/fechas.ts';
+import { formatearFechaHoraConAnio } from '../../lib/fechas.ts';
 import { usarTituloPagina } from '../../lib/titulo.ts';
 import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './Admin.module.css';
@@ -50,7 +50,7 @@ export function PaginaActividad() {
             <li key={entrada.id} className={estilos.itemActividad}>
               <span className={estilos.fraseActividad}>{describirAuditoria(entrada)}</span>
               <time className={`${estilos.fechaActividad} cifras`} dateTime={entrada.fecha}>
-                {formatearFechaHora(entrada.fecha, negocio.zonaHoraria)}
+                {formatearFechaHoraConAnio(entrada.fecha, negocio.zonaHoraria)}
               </time>
             </li>
           ))}

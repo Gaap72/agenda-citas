@@ -10,7 +10,7 @@ import {
 } from '@agenda/compartido';
 import type { CitaPanel, EstadoCita, ProfesionalPanel } from '@agenda/compartido';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
 import { usarApi } from '../../api/contexto.tsx';
@@ -19,7 +19,9 @@ import { Boton } from '../../componentes/Boton.tsx';
 import { CampoArea, CampoSelector, CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta, InsigniaEstado } from '../../componentes/Estados.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
 import { formatearRangoHoras } from '../../lib/fechas.ts';
+import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './DialogosAgenda.module.css';
 
 const ETIQUETA_ACCION: Readonly<Record<EstadoCita, string>> = {
@@ -39,19 +41,30 @@ export interface PropiedadesDialogoCita {
 export function DialogoCita({ cita, profesionales, zona, alCerrar }: PropiedadesDialogoCita) {
   const api = usarApi();
   const consultas = useQueryClient();
+  const { usuario } = usarPanel();
   const { notificar } = usarAvisos();
 
   const [fecha, setFecha] = useState(() => fechaEnZona(new Date(cita.inicio), zona));
   const [hora, setHora] = useState(() => formatearHora(cita.inicio, zona));
   const [profesionalId, setProfesionalId] = useState(cita.profesional.id);
-  const [notas, setNotas] = useState(cita.notas);
+  const [notasInternas, setNotasInternas] = useState(cita.notasInternas);
+  const [confirmandoCancelacion, setConfirmandoCancelacion] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const profesionalesCompatibles = useMemo(() => {
+    const base =
+      usuario.rol === 'EMPLEADO'
+        ? profesionales.filter((p) => p.id === usuario.profesionalId || p.id === cita.profesional.id)
+        : profesionales;
+    return base.filter(
+      (p) => p.id === cita.profesional.id || (p.activo && p.servicioIds.includes(cita.servicio.id)),
+    );
+  }, [profesionales, usuario.rol, usuario.profesionalId, cita.profesional.id, cita.servicio.id]);
 
   const mutacionEditar = useMutation({
     mutationFn: (cambios: Parameters<typeof api.panel.editarCita>[1]) => api.panel.editarCita(cita.id, cambios),
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['panel', 'agenda'] });
-      void consultas.invalidateQueries({ queryKey: ['panel', 'resumen'] });
+      void invalidarPorCambio(consultas, 'citaPanel');
       notificar('Cita actualizada.');
       alCerrar();
     },
@@ -62,9 +75,22 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
 
   const transiciones = TRANSICIONES[cita.estado];
 
-  function cambiarEstado(nuevoEstado: EstadoCita) {
+  function aplicarCambioEstado(nuevoEstado: EstadoCita) {
     setError(null);
-    mutacionEditar.mutate({ estado: nuevoEstado });
+    const cambios: Parameters<typeof api.panel.editarCita>[1] = { estado: nuevoEstado };
+    if (notasInternas.trim() !== cita.notasInternas) {
+      cambios.notasInternas = notasInternas.trim();
+    }
+    mutacionEditar.mutate(cambios);
+  }
+
+  function manejarClickEstado(nuevoEstado: EstadoCita) {
+    if (nuevoEstado === 'CANCELADA') {
+      setConfirmandoCancelacion(true);
+      return;
+    }
+    setConfirmandoCancelacion(false);
+    aplicarCambioEstado(nuevoEstado);
   }
 
   function guardarCambios(evento: FormEvent<HTMLFormElement>) {
@@ -90,8 +116,8 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
     if (profesionalId !== cita.profesional.id) {
       cambios.profesionalId = profesionalId;
     }
-    if (notas.trim() !== cita.notas) {
-      cambios.notas = notas.trim();
+    if (notasInternas.trim() !== cita.notasInternas) {
+      cambios.notasInternas = notasInternas.trim();
     }
 
     if (Object.keys(cambios).length === 0) {
@@ -139,6 +165,13 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
           </div>
         </dl>
 
+        {cita.notas ? (
+          <div className={estilos.notaCliente}>
+            <span className={estilos.tituloBloque}>Nota del cliente</span>
+            <p>{cita.notas}</p>
+          </div>
+        ) : null}
+
         {error ? <Alerta tipo="error">{error}</Alerta> : null}
 
         {transiciones.length > 0 ? (
@@ -151,12 +184,37 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
                   variante={estadoDestino === 'CANCELADA' ? 'peligro' : estadoDestino === 'ATENDIDA' ? 'hoja' : 'secundario'}
                   compacto
                   disabled={mutacionEditar.isPending}
-                  onClick={() => cambiarEstado(estadoDestino)}
+                  onClick={() => manejarClickEstado(estadoDestino)}
                 >
                   {ETIQUETA_ACCION[estadoDestino]}
                 </Boton>
               ))}
             </div>
+
+            {confirmandoCancelacion ? (
+              <div className={estilos.confirmacionCancelar} role="alert">
+                <p>¿Cancelar esta cita? El horario quedará libre y no se puede reactivar.</p>
+                <div className={estilos.botonesEstado}>
+                  <Boton
+                    variante="secundario"
+                    compacto
+                    disabled={mutacionEditar.isPending}
+                    onClick={() => setConfirmandoCancelacion(false)}
+                  >
+                    No, conservar
+                  </Boton>
+                  <Boton
+                    variante="peligro"
+                    compacto
+                    cargando={mutacionEditar.isPending}
+                    textoCargando="Cancelando…"
+                    onClick={() => aplicarCambioEstado('CANCELADA')}
+                  >
+                    Sí, cancelar cita
+                  </Boton>
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
           <Alerta tipo="aviso">Una cita cancelada no se puede reactivar. Crea una cita nueva si el cliente vuelve a agendar.</Alerta>
@@ -164,7 +222,7 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
 
         {cita.estado !== 'CANCELADA' ? (
           <form className={estilos.formulario} onSubmit={guardarCambios}>
-            <span className={estilos.tituloBloque}>Reprogramar o editar nota</span>
+            <span className={estilos.tituloBloque}>Reprogramar o editar nota interna</span>
             <div className={estilos.filaDoble}>
               <CampoTexto
                 id="editar-cita-fecha"
@@ -188,23 +246,23 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
               id="editar-cita-profesional"
               etiqueta="Profesional"
               value={profesionalId}
+              disabled={usuario.rol === 'EMPLEADO' || profesionalesCompatibles.length <= 1}
               onChange={(e) => setProfesionalId(e.target.value)}
             >
-              {profesionales
-                .filter((p) => p.activo || p.id === cita.profesional.id)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.nombre}
-                  </option>
-                ))}
+              {profesionalesCompatibles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nombre}
+                </option>
+              ))}
             </CampoSelector>
 
             <CampoArea
               id="editar-cita-notas"
-              etiqueta="Notas"
+              etiqueta="Notas internas"
               opcional
-              value={notas}
-              onChange={(e) => setNotas(e.target.value)}
+              ayuda="Solo visibles para el equipo."
+              value={notasInternas}
+              onChange={(e) => setNotasInternas(e.target.value)}
             />
 
             <div className={estilos.pie}>
@@ -216,6 +274,11 @@ export function DialogoCita({ cita, profesionales, zona, alCerrar }: Propiedades
               </Boton>
             </div>
           </form>
+        ) : cita.notasInternas ? (
+          <div className={estilos.notaCliente}>
+            <span className={estilos.tituloBloque}>Notas internas</span>
+            <p>{cita.notasInternas}</p>
+          </div>
         ) : null}
       </div>
     </Dialogo>

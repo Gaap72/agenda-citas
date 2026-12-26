@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearApp } from '../src/app.ts';
 import { crearPrisma } from '../src/bd.ts';
 import { DURACION_SESION_MS, hashClave, verificarClave } from '../src/lib/seguridad.ts';
@@ -39,7 +39,7 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     expect(await verificarClave('otra-clave-distinta', hash)).toBe(false);
   });
 
-  it('gestiona cookie de sesión, hash en base, caducidad a 7 días con el reloj inyectado y cierre', async () => {
+  it('gestiona cookie de sesión (con y sin Secure), hash en base, caducidad a 7 días y cierre', async () => {
     await crearUsuario(prisma, { correo: 'admin@ejemplo.test', clave: 'clave-super-segura', nombre: 'Renata' });
     await crearUsuario(prisma, {
       correo: 'inactivo@ejemplo.test',
@@ -74,7 +74,7 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
       ).status,
     ).toBe(401);
 
-    // Inicio de sesión válido.
+    // Inicio de sesión válido con cookieSegura: false (no lleva Secure).
     const entrar = await request(app)
       .post('/api/sesion')
       .set('Origin', ORIGEN)
@@ -88,6 +88,23 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     expect(cabeceraCookie).toContain('HttpOnly');
     expect(cabeceraCookie).toContain('SameSite=Lax');
     expect(cabeceraCookie).toContain('Path=/');
+    expect(cabeceraCookie).not.toContain('Secure');
+
+    // Con cookieSegura: true sí lleva el atributo Secure.
+    const appSegura = crearApp({
+      prisma,
+      reloj,
+      config: configPruebas({ cookieSegura: true, origenPublico: 'https://citas.ejemplo.test' }),
+    });
+    const entrarSegura = await request(appSegura)
+      .post('/api/sesion')
+      .set('Origin', 'https://citas.ejemplo.test')
+      .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
+    expect(entrarSegura.status).toBe(200);
+    const cookieSegura = Array.isArray(entrarSegura.headers['set-cookie'])
+      ? entrarSegura.headers['set-cookie'][0]!
+      : String(entrarSegura.headers['set-cookie']);
+    expect(cookieSegura).toContain('Secure');
 
     const cookie = cabeceraCookie.split(';')[0]!;
     const tokenPlano = cookie.split('=')[1]!;
@@ -120,44 +137,66 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     expect(despuesSalir.body).toEqual({ usuario: null });
   });
 
-  it('protege métodos que modifican con CSRF (Origin / Sec-Fetch-Site)', async () => {
+  it('protege métodos que modifican con CSRF (Origin, Origin: null, subdominios y Sec-Fetch-Site)', async () => {
     await crearUsuario(prisma, { correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
 
+    const appProd = crearApp({
+      prisma,
+      reloj,
+      config: configPruebas({ origenPublico: 'https://ejemplo.test' }),
+    });
+
     // Sin Origin ni Sec-Fetch-Site -> 403.
-    const sinCabeceras = await request(app)
+    const sinCabeceras = await request(appProd)
       .post('/api/sesion')
       .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
     expect(sinCabeceras.status).toBe(403);
     expect(sinCabeceras.body.error.codigo).toBe('SIN_PERMISO');
 
-    // Origin externo -> 403.
-    const origenExterno = await request(app)
-      .post('/api/sesion')
-      .set('Origin', 'https://otro-sitio.example')
-      .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
-    expect(origenExterno.status).toBe(403);
+    // Origin externo, Origin: null y subdominios -> 403.
+    for (const origenMalo of [
+      'https://otro-sitio.example',
+      'null',
+      'https://sub.ejemplo.test',
+      'https://ejemplo.test.atacante.example',
+      'http://ejemplo.test',
+    ]) {
+      const r = await request(appProd)
+        .post('/api/sesion')
+        .set('Origin', origenMalo)
+        .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
+      expect(r.status).toBe(403);
+      expect(r.body.error.codigo).toBe('SIN_PERMISO');
+    }
 
-    // Sec-Fetch-Site: cross-site -> 403 incluso si viene solo.
-    const crossSite = await request(app)
+    // Sec-Fetch-Site: cross-site -> 403 incluso si viene solo o con Origin.
+    const crossSite = await request(appProd)
       .post('/api/sesion')
       .set('Sec-Fetch-Site', 'cross-site')
       .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
     expect(crossSite.status).toBe(403);
 
     // Sec-Fetch-Site: same-origin sin Origin -> permitido.
-    const sameOrigin = await request(app)
+    const sameOrigin = await request(appProd)
       .post('/api/sesion')
       .set('Sec-Fetch-Site', 'same-origin')
       .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
     expect(sameOrigin.status).toBe(200);
   });
 
-  it('aplica cabeceras helmet con CSP estricta, límite de cuerpo 50 KB y JSON inválido', async () => {
-    const res = await request(app).get('/api/publico/negocio');
-    expect(res.headers['x-powered-by']).toBeUndefined();
-    const csp = String(res.headers['content-security-policy'] ?? '');
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).not.toContain('unsafe-inline');
+  it('aplica cabeceras helmet con CSP estricta (sin upgrade-insecure-requests por HTTP), límite 50 KB y JSON inválido', async () => {
+    const resHttp = await request(app).get('/api/publico/negocio');
+    expect(resHttp.headers['x-powered-by']).toBeUndefined();
+    const cspHttp = String(resHttp.headers['content-security-policy'] ?? '');
+    expect(cspHttp).toContain("script-src 'self'");
+    expect(cspHttp).not.toContain('unsafe-inline');
+    expect(cspHttp).not.toContain('upgrade-insecure-requests');
+
+    // Con cookieSegura: true sí incluye upgrade-insecure-requests.
+    const appHttps = crearApp({ prisma, reloj, config: configPruebas({ cookieSegura: true }) });
+    const resHttps = await request(appHttps).get('/api/publico/negocio');
+    const cspHttps = String(resHttps.headers['content-security-policy'] ?? '');
+    expect(cspHttps).toContain('upgrade-insecure-requests');
 
     const grande = 'a'.repeat(60_000);
     const resGrande = await request(app)
@@ -176,7 +215,7 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     expect(jsonMal.body.error.codigo).toBe('DATOS_NO_VALIDOS');
   });
 
-  it('aplica límites de tasa configurables en inicio de sesión y reservas', async () => {
+  it('aplica límites de tasa y respeta X-Forwarded-For solo cuando proxiesConfiables > 0', async () => {
     await crearUsuario(prisma, { correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
     const srv = await crearServicio(prisma, { duracionMin: 30 });
     const prof = await crearProfesional(prisma, {
@@ -185,10 +224,11 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
       horarios: [{ diaSemana: 2, inicioMin: 540, finMin: 720 }],
     });
 
-    const appLimitada = crearApp({
+    const appSinProxy = crearApp({
       prisma,
       reloj,
       config: configPruebas({
+        proxiesConfiables: 0,
         limites: {
           sesion: { ventanaMs: 60_000, max: 2 },
           reservas: { ventanaMs: 60_000, max: 2 },
@@ -198,31 +238,75 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     });
 
     // Los inicios exitosos no consumen el límite de intentos fallidos.
-    const ok1 = await request(appLimitada)
+    const ok1 = await request(appSinProxy)
       .post('/api/sesion')
       .set('Origin', ORIGEN)
       .send({ correo: 'admin@ejemplo.test', clave: 'clave-super-segura' });
     expect(ok1.status).toBe(200);
 
-    // 2 fallos permitidos, el 3.º da 429 DEMASIADOS_INTENTOS.
+    // Con proxiesConfiables: 0 se ignora X-Forwarded-For: IPs falsas distintas comparten el límite.
     for (let i = 0; i < 2; i += 1) {
-      const fallo = await request(appLimitada)
+      const fallo = await request(appSinProxy)
         .post('/api/sesion')
         .set('Origin', ORIGEN)
+        .set('X-Forwarded-For', `198.51.100.${i + 1}`)
         .send({ correo: 'admin@ejemplo.test', clave: 'mala' });
       expect(fallo.status).toBe(401);
     }
-    const bloqueado = await request(appLimitada)
+    const bloqueado = await request(appSinProxy)
       .post('/api/sesion')
       .set('Origin', ORIGEN)
+      .set('X-Forwarded-For', '198.51.100.99')
       .send({ correo: 'admin@ejemplo.test', clave: 'mala' });
     expect(bloqueado.status).toBe(429);
     expect(bloqueado.body.error.codigo).toBe('DEMASIADOS_INTENTOS');
 
+    // Con proxiesConfiables: 1 se usa X-Forwarded-For: cada IP tiene su propio contador.
+    const appConProxy = crearApp({
+      prisma,
+      reloj,
+      config: configPruebas({
+        proxiesConfiables: 1,
+        limites: {
+          sesion: { ventanaMs: 60_000, max: 1 },
+          reservas: { ventanaMs: 60_000, max: 2 },
+          publico: { ventanaMs: 60_000, max: 100 },
+        },
+      }),
+    });
+    expect(
+      (
+        await request(appConProxy)
+          .post('/api/sesion')
+          .set('Origin', ORIGEN)
+          .set('X-Forwarded-For', '203.0.113.10')
+          .send({ correo: 'admin@ejemplo.test', clave: 'mala' })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await request(appConProxy)
+          .post('/api/sesion')
+          .set('Origin', ORIGEN)
+          .set('X-Forwarded-For', '203.0.113.10')
+          .send({ correo: 'admin@ejemplo.test', clave: 'mala' })
+      ).status,
+    ).toBe(429);
+    // Otra IP no queda bloqueada.
+    expect(
+      (
+        await request(appConProxy)
+          .post('/api/sesion')
+          .set('Origin', ORIGEN)
+          .set('X-Forwarded-For', '203.0.113.20')
+          .send({ correo: 'admin@ejemplo.test', clave: 'mala' })
+      ).status,
+    ).toBe(401);
+
     // Reservas: 2 permitidas, la 3.ª da 429.
     for (let i = 0; i < 2; i += 1) {
       const hora = String(9 + i).padStart(2, '0');
-      const r = await request(appLimitada)
+      const r = await request(appSinProxy)
         .post('/api/publico/citas')
         .set('Origin', ORIGEN)
         .send({
@@ -233,7 +317,7 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
         });
       expect(r.status).toBe(201);
     }
-    const tercera = await request(appLimitada)
+    const tercera = await request(appSinProxy)
       .post('/api/publico/citas')
       .set('Origin', ORIGEN)
       .send({
@@ -277,14 +361,30 @@ describe('sesión, seguridad, CSRF, límites y archivos estáticos', () => {
     }
   });
 
-  it('responde 503 en /api/salud si la base de datos no está disponible', async () => {
+  it('registra en 500 la ruta completa del módulo, líneas at de la pila sin el mensaje y responde 503 en /api/salud si la BD cae', async () => {
     const prismaCaido = crearPrisma('postgresql://agenda:agenda@127.0.0.1:1/agenda');
+    const espiaError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const appCaida = crearApp({ prisma: prismaCaido, reloj, config: configPruebas() });
-      const res = await request(appCaida).get('/api/salud');
-      expect(res.status).toBe(503);
-      expect(res.body).toEqual({ estado: 'error' });
+      const resSalud = await request(appCaida).get('/api/salud');
+      expect(resSalud.status).toBe(503);
+      expect(resSalud.body).toEqual({ estado: 'error' });
+
+      // Provocamos un 500 en una ruta anidada de /api/publico/citas/:token para comprobar el registro.
+      const res500 = await request(appCaida).get('/api/publico/citas/token-secreto-no-registrar');
+      expect(res500.status).toBe(500);
+      expect(res500.body.error.codigo).toBe('ERROR_INTERNO');
+
+      expect(espiaError).toHaveBeenCalled();
+      const linea = String(espiaError.mock.calls[0]?.[0] ?? '');
+      expect(linea).not.toContain('token-secreto-no-registrar');
+      const registro = JSON.parse(linea) as { ruta: string; pila?: string[] };
+      expect(registro.ruta).toBe('/api/publico/citas/:token');
+      expect(Array.isArray(registro.pila)).toBe(true);
+      expect(registro.pila!.length).toBeGreaterThan(0);
+      expect(registro.pila!.every((l) => l.startsWith('at '))).toBe(true);
     } finally {
+      espiaError.mockRestore();
       await prismaCaido.$disconnect();
     }
   });

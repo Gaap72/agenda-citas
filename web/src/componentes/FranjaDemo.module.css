@@ -14,7 +14,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--esp-1);
-  min-height: 32px;
+  min-height: var(--tactil-min);
   padding: 0 var(--esp-3);
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: var(--radio-sm);

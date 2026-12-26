@@ -1,9 +1,10 @@
-import { USUARIOS_DEMO, crearSemilla } from '@agenda/compartido';
+import { USUARIOS_DEMO, crearSemilla, textoBusquedaCliente } from '@agenda/compartido';
 import type { Bd } from '../bd.ts';
+import type { Reloj } from '../tipos.ts';
 import { generarToken, hashClave, hashToken } from './seguridad.ts';
 
 const CORREOS_DEMO = new Set<string>(USUARIOS_DEMO.map((u) => u.correo.toLowerCase()));
-const UN_DIA_MS = 24 * 60 * 60 * 1000;
+export const INTERVALO_RENOVACION_DEMO_MS = 3 * 60 * 60 * 1000;
 
 export interface OpcionesSemilla {
   reiniciar?: boolean;
@@ -12,27 +13,27 @@ export interface OpcionesSemilla {
 
 export type ResultadoSemilla = 'cargada' | 'reiniciada' | 'omitida';
 
+function hayUsuariosNoDemo(usuarios: readonly { correo: string }[]): boolean {
+  return usuarios.some((u) => !CORREOS_DEMO.has(u.correo.toLowerCase()));
+}
+
 /**
- * Carga los datos de ejemplo de `@agenda/compartido`.
+ * Carga los datos de ejemplo de `@agenda/compartido` dentro de una única transacción.
  * Se niega si existen usuarios que no pertenezcan a `USUARIOS_DEMO` para no tocar bases reales.
  */
 export async function cargarSemilla(prisma: Bd, opciones: OpcionesSemilla = {}): Promise<ResultadoSemilla> {
   const reiniciar = opciones.reiniciar ?? false;
   const ahora = opciones.ahora ?? new Date();
 
-  const usuariosActuales = await prisma.usuario.findMany({
-    select: { correo: true },
-  });
-
-  const hayUsuariosReales = usuariosActuales.some((u) => !CORREOS_DEMO.has(u.correo.toLowerCase()));
-  if (hayUsuariosReales) {
+  const usuariosPrevios = await prisma.usuario.findMany({ select: { correo: true } });
+  if (hayUsuariosNoDemo(usuariosPrevios)) {
     throw new Error(
       'Operación cancelada: la base de datos contiene usuarios que no son de demostración.',
     );
   }
 
-  const hayNegocio = (await prisma.negocio.count()) > 0;
-  if ((usuariosActuales.length > 0 || hayNegocio) && !reiniciar) {
+  const hayNegocioPrevio = (await prisma.negocio.count()) > 0;
+  if ((usuariosPrevios.length > 0 || hayNegocioPrevio) && !reiniciar) {
     return 'omitida';
   }
 
@@ -44,7 +45,20 @@ export async function cargarSemilla(prisma: Bd, opciones: OpcionesSemilla = {}):
     })),
   );
 
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    const usuariosActuales = await tx.usuario.findMany({ select: { correo: true } });
+    if (hayUsuariosNoDemo(usuariosActuales)) {
+      throw new Error(
+        'Operación cancelada: la base de datos contiene usuarios que no son de demostración.',
+      );
+    }
+
+    const hayNegocio = (await tx.negocio.count()) > 0;
+    const habiaDatos = usuariosActuales.length > 0 || hayNegocio;
+    if (habiaDatos && !reiniciar) {
+      return 'omitida' as const;
+    }
+
     if (reiniciar) {
       await tx.auditoria.deleteMany();
       await tx.sesion.deleteMany();
@@ -92,7 +106,10 @@ export async function cargarSemilla(prisma: Bd, opciones: OpcionesSemilla = {}):
     }
 
     await tx.cliente.createMany({
-      data: datos.clientes,
+      data: datos.clientes.map((c) => ({
+        ...c,
+        busqueda: textoBusquedaCliente(c),
+      })),
     });
 
     await tx.bloqueo.createMany({
@@ -113,6 +130,7 @@ export async function cargarSemilla(prisma: Bd, opciones: OpcionesSemilla = {}):
         origen: c.origen,
         tokenHash: hashToken(generarToken()),
         notas: c.notas,
+        notasInternas: '',
         creadaEn: c.creadaEn,
         canceladaEn: c.estado === 'CANCELADA' ? c.creadaEn : null,
       })),
@@ -130,27 +148,50 @@ export async function cargarSemilla(prisma: Bd, opciones: OpcionesSemilla = {}):
         creadoEn: ahora,
       })),
     });
-  });
 
-  return reiniciar ? 'reiniciada' : 'cargada';
+    return reiniciar && habiaDatos ? ('reiniciada' as const) : ('cargada' as const);
+  });
 }
 
-/** Usada al arrancar con `MODO_DEMO=true`: carga o renueva los datos ficticios si tienen más de un día. */
-export async function asegurarDemoAlArrancar(prisma: Bd, ahora = new Date()): Promise<void> {
-  const usuarios = await prisma.usuario.findMany({ select: { correo: true, creadoEn: true } });
-  const hayUsuariosReales = usuarios.some((u) => !CORREOS_DEMO.has(u.correo.toLowerCase()));
-  if (hayUsuariosReales) return;
+/**
+ * Usada al arrancar con `MODO_DEMO=true` y en las renovaciones periódicas: carga o renueva los datos
+ * ficticios en una transacción, pero nunca toca una base con usuarios que no sean de demostración.
+ */
+export async function asegurarDemoAlArrancar(prisma: Bd, ahora = new Date()): Promise<ResultadoSemilla> {
+  const usuarios = await prisma.usuario.findMany({ select: { correo: true } });
+  if (hayUsuariosNoDemo(usuarios)) return 'omitida';
 
-  if (usuarios.length === 0) {
-    await cargarSemilla(prisma, { reiniciar: false, ahora });
-    return;
-  }
+  return cargarSemilla(prisma, { reiniciar: true, ahora });
+}
 
-  const masReciente = usuarios.reduce(
-    (max, u) => (u.creadoEn.getTime() > max ? u.creadoEn.getTime() : max),
-    0,
-  );
-  if (ahora.getTime() - masReciente > UN_DIA_MS) {
-    await cargarSemilla(prisma, { reiniciar: true, ahora });
-  }
+/** Renueva periódicamente la base de demostración sin impedir que Node termine al apagarse. */
+export function programarRenovacionDemo(
+  prisma: Bd,
+  intervaloMs = INTERVALO_RENOVACION_DEMO_MS,
+  reloj: Reloj = () => new Date(),
+): () => void {
+  let enCurso = false;
+  const temporizador = setInterval(() => {
+    if (enCurso) return;
+    enCurso = true;
+    void asegurarDemoAlArrancar(prisma, reloj())
+      .catch((error: unknown) => {
+        console.error(
+          JSON.stringify({
+            nivel: 'error',
+            fecha: new Date().toISOString(),
+            mensaje: 'No se pudo renovar la demostración',
+            tipo: error instanceof Error ? error.name : 'Desconocido',
+          }),
+        );
+      })
+      .finally(() => {
+        enCurso = false;
+      });
+  }, intervaloMs);
+  temporizador.unref();
+
+  return () => {
+    clearInterval(temporizador);
+  };
 }

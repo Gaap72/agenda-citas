@@ -1,7 +1,7 @@
 import { camposConError, esquemaBloqueo, horaAMinutos, instanteLocal } from '@agenda/compartido';
 import type { FechaLocal, ProfesionalPanel } from '@agenda/compartido';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ErrorApi } from '../../api/api.ts';
 import { usarApi } from '../../api/contexto.tsx';
@@ -10,6 +10,9 @@ import { Boton } from '../../componentes/Boton.tsx';
 import { CampoSelector, CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta } from '../../componentes/Estados.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
+import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './DialogosAgenda.module.css';
 
 export interface PropiedadesDialogoBloqueo {
@@ -22,6 +25,8 @@ export interface PropiedadesDialogoBloqueo {
   alCerrar: () => void;
 }
 
+const CONTROLES_BLOQUEO = ['fin', 'motivo'] as const;
+
 export function DialogoBloqueo({
   fechaInicial,
   horaInicioInicial,
@@ -33,9 +38,20 @@ export function DialogoBloqueo({
 }: PropiedadesDialogoBloqueo) {
   const api = usarApi();
   const consultas = useQueryClient();
+  const { usuario } = usarPanel();
   const { notificar } = usarAvisos();
 
-  const [profesionalId, setProfesionalId] = useState<string>(profesionalInicialId ?? '');
+  const esEmpleado = usuario.rol === 'EMPLEADO';
+
+  const profesionalesDisponibles = useMemo(() => {
+    const activos = profesionales.filter((p) => p.activo);
+    return esEmpleado ? activos.filter((p) => p.id === usuario.profesionalId) : activos;
+  }, [profesionales, esEmpleado, usuario.profesionalId]);
+
+  const [profesionalId, setProfesionalId] = useState<string>(() => {
+    if (esEmpleado) return usuario.profesionalId ?? profesionalesDisponibles[0]?.id ?? '';
+    return profesionalInicialId ?? '';
+  });
   const [fechaInicio, setFechaInicio] = useState<FechaLocal>(fechaInicial);
   const [horaInicio, setHoraInicio] = useState(horaInicioInicial);
   const [fechaFin, setFechaFin] = useState<FechaLocal>(fechaInicial);
@@ -47,14 +63,15 @@ export function DialogoBloqueo({
   const mutacionCrear = useMutation({
     mutationFn: api.panel.crearBloqueo,
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['panel', 'agenda'] });
+      void invalidarPorCambio(consultas, 'bloqueo');
       notificar('Bloqueo registrado.');
       alCerrar();
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErroresCampo(err.campos);
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(err.campos, CONTROLES_BLOQUEO);
+        setErroresCampo(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudo guardar el bloqueo.');
@@ -85,8 +102,9 @@ export function DialogoBloqueo({
 
     const validacion = esquemaBloqueo.safeParse(entrada);
     if (!validacion.success) {
-      setErroresCampo(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_BLOQUEO);
+      setErroresCampo(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
 
@@ -104,16 +122,15 @@ export function DialogoBloqueo({
           id="bloqueo-profesional"
           etiqueta="Aplica a"
           value={profesionalId}
+          disabled={esEmpleado}
           onChange={(e) => setProfesionalId(e.target.value)}
         >
-          <option value="">Todo el negocio (cierre general)</option>
-          {profesionales
-            .filter((p) => p.activo)
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.nombre}
-              </option>
-            ))}
+          {!esEmpleado ? <option value="">Todo el negocio (cierre general)</option> : null}
+          {profesionalesDisponibles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nombre}
+            </option>
+          ))}
         </CampoSelector>
 
         <div className={estilos.filaDoble}>

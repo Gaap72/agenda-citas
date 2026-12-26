@@ -1,8 +1,10 @@
 import type { ProfesionalPanel, UsuarioSesion, Validado, esquemaProfesional } from '@agenda/compartido';
+import { conReintentos } from '../../bd.ts';
 import type { Bd, Tx } from '../../bd.ts';
 import type { Prisma } from '../../generado/prisma/client.ts';
 import { errorValidacion, noEncontrado } from '../../errores.ts';
 import { registrarAuditoria } from '../../lib/auditoria.ts';
+import { bloquearProfesional } from '../../lib/candados.ts';
 import { mapProfesionalPanel } from '../../lib/mapeadores.ts';
 import type { Reloj } from '../../tipos.ts';
 
@@ -23,8 +25,13 @@ const INCLUDE_PROFESIONAL_PANEL = {
 
 export function crearServicioProfesionales(prisma: Bd, reloj: Reloj) {
   return {
-    async listar(): Promise<ProfesionalPanel[]> {
+    async listar(usuario: UsuarioSesion): Promise<ProfesionalPanel[]> {
+      if (usuario.rol === 'EMPLEADO' && !usuario.profesionalId) {
+        return [];
+      }
+
       const lista = await prisma.profesional.findMany({
+        where: usuario.rol === 'EMPLEADO' ? { id: usuario.profesionalId! } : undefined,
         orderBy: [{ orden: 'asc' }, { nombre: 'asc' }],
         include: INCLUDE_PROFESIONAL_PANEL,
       });
@@ -56,10 +63,9 @@ export function crearServicioProfesionales(prisma: Bd, reloj: Reloj) {
         await registrarAuditoria(tx, {
           usuarioId: usuario.id,
           accion: 'PROFESIONAL_CREADO',
-          entidad: 'Profesional',
           entidadId: p.id,
+          asunto: p.nombre,
           fecha: ahora,
-          detalle: { nombre: p.nombre, servicios: servicioIds.length, tramos: datos.horarios.length },
         });
         return p;
       });
@@ -77,38 +83,39 @@ export function crearServicioProfesionales(prisma: Bd, reloj: Reloj) {
       datos: Validado<typeof esquemaProfesional>,
     ): Promise<ProfesionalPanel> {
       const ahora = reloj();
-      const actualizado = await prisma.$transaction(async (tx) => {
-        const existente = await tx.profesional.findUnique({ where: { id }, select: { id: true } });
-        if (!existente) throw noEncontrado('Profesional no encontrado');
+      const actualizado = await conReintentos(() =>
+        prisma.$transaction(async (tx) => {
+          const existe = await bloquearProfesional(tx, id);
+          if (!existe) throw noEncontrado('Profesional no encontrado');
 
-        const servicioIds = await verificarServiciosExisten(tx, datos.servicioIds);
+          const servicioIds = await verificarServiciosExisten(tx, datos.servicioIds);
 
-        await tx.profesionalServicio.deleteMany({ where: { profesionalId: id } });
-        await tx.horario.deleteMany({ where: { profesionalId: id } });
+          await tx.profesionalServicio.deleteMany({ where: { profesionalId: id } });
+          await tx.horario.deleteMany({ where: { profesionalId: id } });
 
-        const p = await tx.profesional.update({
-          where: { id },
-          data: {
-            nombre: datos.nombre,
-            color: datos.color,
-            activo: datos.activo,
-            orden: datos.orden,
-            servicios: { create: servicioIds.map((servicioId) => ({ servicioId })) },
-            horarios: { create: datos.horarios },
-          },
-          include: INCLUDE_PROFESIONAL_PANEL,
-        });
+          const p = await tx.profesional.update({
+            where: { id },
+            data: {
+              nombre: datos.nombre,
+              color: datos.color,
+              activo: datos.activo,
+              orden: datos.orden,
+              servicios: { create: servicioIds.map((servicioId) => ({ servicioId })) },
+              horarios: { create: datos.horarios },
+            },
+            include: INCLUDE_PROFESIONAL_PANEL,
+          });
 
-        await registrarAuditoria(tx, {
-          usuarioId: usuario.id,
-          accion: 'PROFESIONAL_ACTUALIZADO',
-          entidad: 'Profesional',
-          entidadId: p.id,
-          fecha: ahora,
-          detalle: { nombre: p.nombre, activo: p.activo, servicios: servicioIds.length, tramos: datos.horarios.length },
-        });
-        return p;
-      });
+          await registrarAuditoria(tx, {
+            usuarioId: usuario.id,
+            accion: 'PROFESIONAL_EDITADO',
+            entidadId: p.id,
+            asunto: p.nombre,
+            fecha: ahora,
+          });
+          return p;
+        }),
+      );
 
       return mapProfesionalPanel(
         actualizado,

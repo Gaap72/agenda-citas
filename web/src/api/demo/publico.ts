@@ -3,6 +3,7 @@ import {
   calcularHuecos,
   elegirProfesional,
   esquemaDisponibilidad,
+  esquemaDisponibilidadCambio,
   esquemaReprogramar,
   esquemaReservar,
   fechaEnZona,
@@ -29,10 +30,14 @@ function ordenarPorOrdenYNombre<T extends { orden: number; nombre: string }>(lis
   return [...lista].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
+function duracionCitaMin(cita: Pick<CitaGuardada, 'inicio' | 'fin'>): number {
+  return Math.max(1, Math.round((Date.parse(cita.fin) - Date.parse(cita.inicio)) / 60_000));
+}
+
 function obtenerServicioActivo(estado: EstadoDemo, servicioId: string): ServicioPanel {
   const servicio = estado.servicios.find((s) => s.id === servicioId && s.activo);
   if (!servicio) {
-    throw new ErrorApi('NO_ENCONTRADO', 'Servicio no disponible');
+    throw new ErrorApi('NO_ENCONTRADO', 'Servicio no encontrado');
   }
   return servicio;
 }
@@ -74,6 +79,7 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         zonaHoraria: estado.negocio.zonaHoraria,
         diasMaximos: estado.negocio.diasMaximos,
         horasCancelacion: estado.negocio.horasCancelacion,
+        modoDemo: true,
       }));
     },
 
@@ -82,16 +88,22 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         const serviciosActivos = ordenarPorOrdenYNombre(estado.servicios.filter((s) => s.activo));
         const profesionalesActivos = ordenarPorOrdenYNombre(estado.profesionales.filter((p) => p.activo));
 
-        return serviciosActivos.map((servicio) => ({
-          id: servicio.id,
-          nombre: servicio.nombre,
-          descripcion: servicio.descripcion,
-          duracionMin: servicio.duracionMin,
-          precioCentavos: servicio.precioCentavos,
-          profesionales: profesionalesActivos
+        const resultado: ServicioPublico[] = [];
+        for (const servicio of serviciosActivos) {
+          const profesionales = profesionalesActivos
             .filter((p) => p.servicioIds.includes(servicio.id))
-            .map((p) => ({ id: p.id, nombre: p.nombre, color: p.color })),
-        }));
+            .map((p) => ({ id: p.id, nombre: p.nombre, color: p.color }));
+          if (profesionales.length === 0) continue;
+          resultado.push({
+            id: servicio.id,
+            nombre: servicio.nombre,
+            descripcion: servicio.descripcion,
+            duracionMin: servicio.duracionMin,
+            precioCentavos: servicio.precioCentavos,
+            profesionales,
+          });
+        }
+        return resultado;
       });
     },
 
@@ -126,27 +138,42 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
       });
     },
 
+    disponibilidadCambio(token, consulta) {
+      return ctx.leer((estado, ahora) => {
+        const entrada = validar(esquemaDisponibilidadCambio, consulta);
+        const cita = buscarCitaPorToken(estado, token);
+        const candidatos = obtenerProfesionalesElegibles(estado, cita.servicioId, entrada.profesionalId);
+
+        const dias = calcularHuecos({
+          ahora,
+          zona: estado.negocio.zonaHoraria,
+          desde: entrada.desde,
+          dias: entrada.dias,
+          duracionMin: duracionCitaMin(cita),
+          intervaloMin: estado.negocio.intervaloMin,
+          antelacionMinimaMin: estado.negocio.antelacionMinimaMin,
+          diasMaximos: estado.negocio.diasMaximos,
+          profesionales: candidatos.map((p) => agendaDeProfesional(estado, p, cita.id)),
+          cierres: obtenerCierres(estado),
+        });
+
+        return {
+          dias: dias.map((dia) => ({
+            fecha: dia.fecha,
+            huecos: dia.huecos.map((h) => ({
+              inicio: h.inicio.toISOString(),
+              profesionalIds: h.profesionalIds,
+            })),
+          })),
+        };
+      });
+    },
+
     reservar(datos) {
       return ctx.mutar((estado, ahora) => {
         const entrada = validar(esquemaReservar, datos);
         const servicio = obtenerServicioActivo(estado, entrada.servicioId);
         const candidatos = obtenerProfesionalesElegibles(estado, servicio.id, entrada.profesionalId);
-
-        const clienteExistente = estado.clientes.find((c) => c.telefono === entrada.cliente.telefono);
-        if (clienteExistente) {
-          const activasFuturas = estado.citas.filter(
-            (c) =>
-              c.clienteId === clienteExistente.id &&
-              c.estado === 'CONFIRMADA' &&
-              Date.parse(c.inicio) > ahora.getTime(),
-          ).length;
-          if (activasFuturas >= MAX_CITAS_ACTIVAS) {
-            throw new ErrorApi(
-              'LIMITE_RESERVAS',
-              `Solo puedes tener hasta ${MAX_CITAS_ACTIVAS} citas activas a la vez`,
-            );
-          }
-        }
 
         const inicio = new Date(entrada.inicio);
         const fecha = fechaEnZona(inicio, estado.negocio.zonaHoraria);
@@ -164,8 +191,24 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         })[0];
 
         const hueco = dia?.huecos.find((h) => h.inicio.getTime() === inicio.getTime());
-        if (!hueco) {
+        if (!hueco || hueco.profesionalIds.length === 0) {
           throw new ErrorApi('HUECO_OCUPADO', 'Ese horario ya no está disponible');
+        }
+
+        const clienteExistente = estado.clientes.find((c) => c.telefono === entrada.cliente.telefono);
+        if (clienteExistente) {
+          const activasFuturas = estado.citas.filter(
+            (c) =>
+              c.clienteId === clienteExistente.id &&
+              c.estado === 'CONFIRMADA' &&
+              Date.parse(c.inicio) >= ahora.getTime(),
+          ).length;
+          if (activasFuturas >= MAX_CITAS_ACTIVAS) {
+            throw new ErrorApi(
+              'LIMITE_RESERVAS',
+              `Ya tienes el máximo de ${MAX_CITAS_ACTIVAS} citas activas con este teléfono`,
+            );
+          }
         }
 
         const profesionalId =
@@ -190,6 +233,7 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
           origen: 'WEB',
           token,
           notas: entrada.notas,
+          notasInternas: '',
           creadaEn: ahora.toISOString(),
           canceladaEn: null,
         };
@@ -199,10 +243,9 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario: null,
-          accion: 'CREAR_CITA',
-          entidad: 'cita',
+          accion: 'CITA_CREADA',
           entidadId: cita.id,
-          detalle: { folio: cita.folio, origen: 'WEB' },
+          asunto: `cita #${cita.folio}`,
         });
 
         return { token, cita: aCitaPublica(estado, cita, ahora) };
@@ -220,10 +263,10 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
       return ctx.mutar((estado, ahora) => {
         const cita = buscarCitaPorToken(estado, token);
         if (cita.estado !== 'CONFIRMADA') {
-          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Solo se pueden cancelar citas confirmadas');
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Esta cita ya no se puede cancelar');
         }
         if (!esModificable(estado, cita, ahora)) {
-          throw new ErrorApi('FUERA_DE_PLAZO', 'Ya pasó el plazo para cancelar en línea');
+          throw new ErrorApi('FUERA_DE_PLAZO', 'Ya pasó el plazo para cancelar esta cita en línea');
         }
 
         cita.estado = 'CANCELADA';
@@ -232,10 +275,9 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario: null,
-          accion: 'CANCELAR_CITA',
-          entidad: 'cita',
+          accion: 'CITA_CANCELADA',
           entidadId: cita.id,
-          detalle: { folio: cita.folio },
+          asunto: `cita #${cita.folio}`,
         });
 
         return aCitaPublica(estado, cita, ahora);
@@ -247,14 +289,15 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         const entrada = validar(esquemaReprogramar, datos);
         const cita = buscarCitaPorToken(estado, token);
         if (cita.estado !== 'CONFIRMADA') {
-          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Solo se pueden reprogramar citas confirmadas');
+          throw new ErrorApi('CAMBIO_NO_PERMITIDO', 'Esta cita ya no se puede cambiar de hora');
         }
         if (!esModificable(estado, cita, ahora)) {
-          throw new ErrorApi('FUERA_DE_PLAZO', 'Ya pasó el plazo para reprogramar en línea');
+          throw new ErrorApi('FUERA_DE_PLAZO', 'Ya pasó el plazo para cambiar esta cita en línea');
         }
 
-        const servicio = obtenerServicioActivo(estado, cita.servicioId);
-        const candidatos = obtenerProfesionalesElegibles(estado, servicio.id, entrada.profesionalId);
+        const candidatos = obtenerProfesionalesElegibles(estado, cita.servicioId, entrada.profesionalId);
+        const duracionMs = Date.parse(cita.fin) - Date.parse(cita.inicio);
+        const duracionMin = duracionCitaMin(cita);
 
         const nuevoInicio = new Date(entrada.inicio);
         const fecha = fechaEnZona(nuevoInicio, estado.negocio.zonaHoraria);
@@ -263,7 +306,7 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
           zona: estado.negocio.zonaHoraria,
           desde: fecha,
           dias: 1,
-          duracionMin: servicio.duracionMin,
+          duracionMin,
           intervaloMin: estado.negocio.intervaloMin,
           antelacionMinimaMin: estado.negocio.antelacionMinimaMin,
           diasMaximos: estado.negocio.diasMaximos,
@@ -273,7 +316,7 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
         })[0];
 
         const hueco = dia?.huecos.find((h) => h.inicio.getTime() === nuevoInicio.getTime());
-        if (!hueco) {
+        if (!hueco || hueco.profesionalIds.length === 0) {
           throw new ErrorApi('HUECO_OCUPADO', 'Ese horario ya no está disponible');
         }
 
@@ -283,18 +326,16 @@ export function crearPublico(ctx: ContextoDemo): Api['publico'] {
           throw new ErrorApi('HUECO_OCUPADO', 'Ese horario ya no está disponible');
         }
 
-        const inicioAnterior = cita.inicio;
         cita.inicio = nuevoInicio.toISOString();
-        cita.fin = new Date(nuevoInicio.getTime() + servicio.duracionMin * 60_000).toISOString();
+        cita.fin = new Date(nuevoInicio.getTime() + duracionMs).toISOString();
         cita.profesionalId = nuevoProfesionalId;
 
         registrarAuditoria(estado, {
           fecha: ahora,
           usuario: null,
-          accion: 'REPROGRAMAR_CITA',
-          entidad: 'cita',
+          accion: 'CITA_REPROGRAMADA',
           entidadId: cita.id,
-          detalle: { folio: cita.folio, inicioAnterior, inicioNuevo: cita.inicio },
+          asunto: `cita #${cita.folio}`,
         });
 
         return aCitaPublica(estado, cita, ahora);

@@ -1,3 +1,4 @@
+import { terminoBusqueda, textoBusquedaCliente } from '@agenda/compartido';
 import type {
   ClienteDetalle,
   PaginaClientes,
@@ -21,6 +22,28 @@ const INCLUDE_CITA_PANEL = {
   cliente: { select: { id: true, nombre: true, telefono: true, correo: true } },
 } as const;
 
+function escaparPatronLike(termino: string): string {
+  return `%${termino.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+}
+
+function mapClienteResumen(c: {
+  id: string;
+  nombre: string;
+  telefono: string;
+  correo: string | null;
+  citas: { inicio: Date }[];
+  _count: { citas: number };
+}) {
+  return {
+    id: c.id,
+    nombre: c.nombre,
+    telefono: c.telefono,
+    correo: c.correo,
+    totalCitas: c['_count'].citas,
+    ultimaCita: c.citas[0] ? c.citas[0].inicio.toISOString() : null,
+  };
+}
+
 export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
   return {
     async listar(
@@ -32,49 +55,102 @@ export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
       }
 
       const filtroProf = usuario.rol === 'EMPLEADO' ? usuario.profesionalId! : undefined;
-      const texto = consulta.buscar;
-      const digitos = texto.replace(/\D/g, '');
+      const termino = terminoBusqueda(consulta.buscar);
+      const offset = (consulta.pagina - 1) * POR_PAGINA;
 
-      const where: Prisma.ClienteWhereInput = {
-        ...(filtroProf ? { citas: { some: { profesionalId: filtroProf } } } : {}),
-        ...(texto
-          ? {
-              OR: [
-                { nombre: { contains: texto, mode: 'insensitive' } },
-                { telefono: { contains: texto, mode: 'insensitive' } },
-                ...(digitos.length >= 3 ? [{ telefono: { contains: digitos } }] : []),
-                { correo: { contains: texto, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+      const incluirResumen = {
+        _count: {
+          select: {
+            citas: filtroProf ? { where: { profesionalId: filtroProf } } : true,
+          },
+        },
+        citas: {
+          where: filtroProf ? { profesionalId: filtroProf } : undefined,
+          select: { inicio: true },
+          orderBy: { inicio: 'desc' as const },
+          take: 1,
+        },
       };
+
+      if (termino) {
+        const patron = escaparPatronLike(termino);
+        const [conteo, idsFilas] = filtroProf
+          ? await Promise.all([
+              prisma.$queryRaw<{ total: bigint }[]>`
+                SELECT COUNT(*)::bigint AS total
+                FROM "Cliente" c
+                WHERE c."busqueda" LIKE ${patron} ESCAPE '\\'
+                  AND EXISTS (
+                    SELECT 1 FROM "Cita" ct
+                    WHERE ct."clienteId" = c."id" AND ct."profesionalId" = ${filtroProf}::uuid
+                  )
+              `,
+              prisma.$queryRaw<{ id: string }[]>`
+                SELECT c."id"
+                FROM "Cliente" c
+                WHERE c."busqueda" LIKE ${patron} ESCAPE '\\'
+                  AND EXISTS (
+                    SELECT 1 FROM "Cita" ct
+                    WHERE ct."clienteId" = c."id" AND ct."profesionalId" = ${filtroProf}::uuid
+                  )
+                ORDER BY c."busqueda" ASC, c."id" ASC
+                LIMIT ${POR_PAGINA} OFFSET ${offset}
+              `,
+            ])
+          : await Promise.all([
+              prisma.$queryRaw<{ total: bigint }[]>`
+                SELECT COUNT(*)::bigint AS total
+                FROM "Cliente" c
+                WHERE c."busqueda" LIKE ${patron} ESCAPE '\\'
+              `,
+              prisma.$queryRaw<{ id: string }[]>`
+                SELECT c."id"
+                FROM "Cliente" c
+                WHERE c."busqueda" LIKE ${patron} ESCAPE '\\'
+                ORDER BY c."busqueda" ASC, c."id" ASC
+                LIMIT ${POR_PAGINA} OFFSET ${offset}
+              `,
+            ]);
+
+        const total = Number(conteo[0]?.total ?? 0n);
+        const ids = idsFilas.map((f) => f.id);
+        if (ids.length === 0) {
+          return { clientes: [], total, pagina: consulta.pagina, porPagina: POR_PAGINA };
+        }
+
+        const filas = await prisma.cliente.findMany({
+          where: { id: { in: ids } },
+          include: incluirResumen,
+        });
+        const porId = new Map(filas.map((f) => [f.id, f]));
+        const ordenadas = ids.flatMap((id) => {
+          const fila = porId.get(id);
+          return fila ? [fila] : [];
+        });
+
+        return {
+          clientes: ordenadas.map(mapClienteResumen),
+          total,
+          pagina: consulta.pagina,
+          porPagina: POR_PAGINA,
+        };
+      }
+
+      const where: Prisma.ClienteWhereInput = filtroProf ? { citas: { some: { profesionalId: filtroProf } } } : {};
 
       const [total, filas] = await Promise.all([
         prisma.cliente.count({ where }),
         prisma.cliente.findMany({
           where,
-          orderBy: [{ nombre: 'asc' }, { id: 'asc' }],
-          skip: (consulta.pagina - 1) * POR_PAGINA,
+          orderBy: [{ busqueda: 'asc' }, { id: 'asc' }],
+          skip: offset,
           take: POR_PAGINA,
-          include: {
-            citas: {
-              where: filtroProf ? { profesionalId: filtroProf } : undefined,
-              select: { inicio: true },
-              orderBy: { inicio: 'desc' },
-            },
-          },
+          include: incluirResumen,
         }),
       ]);
 
       return {
-        clientes: filas.map((c) => ({
-          id: c.id,
-          nombre: c.nombre,
-          telefono: c.telefono,
-          correo: c.correo,
-          totalCitas: c.citas.length,
-          ultimaCita: c.citas[0] ? c.citas[0].inicio.toISOString() : null,
-        })),
+        clientes: filas.map(mapClienteResumen),
         total,
         pagina: consulta.pagina,
         porPagina: POR_PAGINA,
@@ -86,6 +162,8 @@ export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
         throw noEncontrado('Cliente no encontrado');
       }
 
+      // Decisión consciente: un EMPLEADO puede consultar la ficha de cualquier cliente con al menos una
+      // cita suya, pero aquí solo se incluyen las citas de su propio profesional (nunca las de otros).
       const filtroProf = usuario.rol === 'EMPLEADO' ? usuario.profesionalId! : undefined;
       const cliente = await prisma.cliente.findUnique({
         where: { id },
@@ -129,6 +207,7 @@ export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
           where: { id },
           select: {
             id: true,
+            telefono: true,
             ...(filtroProf ? { citas: { where: { profesionalId: filtroProf }, take: 1, select: { id: true } } } : {}),
           },
         });
@@ -137,12 +216,18 @@ export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
           throw noEncontrado('Cliente no encontrado');
         }
 
+        const correo = datos.correo ?? null;
         const actualizado = await tx.cliente.update({
           where: { id },
           data: {
             nombre: datos.nombre,
-            correo: datos.correo ?? null,
+            correo,
             notas: datos.notas,
+            busqueda: textoBusquedaCliente({
+              nombre: datos.nombre,
+              telefono: existente.telefono,
+              correo,
+            }),
           },
           include: {
             citas: {
@@ -155,11 +240,10 @@ export function crearServicioClientes(prisma: Bd, reloj: Reloj) {
 
         await registrarAuditoria(tx, {
           usuarioId: usuario.id,
-          accion: 'CLIENTE_ACTUALIZADO',
-          entidad: 'Cliente',
+          accion: 'CLIENTE_EDITADO',
           entidadId: id,
+          asunto: actualizado.nombre,
           fecha: ahora,
-          detalle: { tieneCorreo: actualizado.correo !== null },
         });
 
         return actualizado;

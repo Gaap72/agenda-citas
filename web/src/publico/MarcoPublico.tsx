@@ -1,9 +1,10 @@
-import { formatearTelefono } from '@agenda/compartido';
 import type { NegocioPublico } from '@agenda/compartido';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { IconoTelefono, IconoUbicacion } from '../componentes/Iconos.tsx';
 import { IlustracionFlamboyan } from '../componentes/IlustracionFlamboyan.tsx';
+import { ciudadDeZona } from '../lib/fechas.ts';
+import { formatearTelefono } from '../lib/formato.ts';
 import estilos from './MarcoPublico.module.css';
 
 export function MarcoPublico({
@@ -42,13 +43,17 @@ export function MarcoPublico({
         </div>
       </header>
 
-      <main id="contenido-principal" className={estilos.principal}>
+      <main id="contenido-principal" tabIndex={-1} className={estilos.principal}>
         {children}
       </main>
 
       <footer className={estilos.pie}>
         <div className={estilos.contenidoPie}>
-          <span>{negocio ? `${negocio.nombre} · Horario local (${negocio.zonaHoraria})` : 'Reserva en línea'}</span>
+          <span>
+            {negocio
+              ? `${negocio.nombre} · Horarios en hora de ${ciudadDeZona(negocio.zonaHoraria)}`
+              : 'Reserva en línea'}
+          </span>
           <Link to="/entrar" className={estilos.enlacePanel}>
             Acceso del equipo
           </Link>

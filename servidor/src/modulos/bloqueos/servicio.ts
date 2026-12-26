@@ -1,9 +1,16 @@
 import type { Bloqueo, UsuarioSesion, Validado, esquemaBloqueo } from '@agenda/compartido';
+import { conReintentos } from '../../bd.ts';
 import type { Bd } from '../../bd.ts';
 import { conflicto, noEncontrado, sinPermiso } from '../../errores.ts';
 import { registrarAuditoria } from '../../lib/auditoria.ts';
+import { bloquearAgendaGlobal, bloquearAgendaProfesionales } from '../../lib/candados.ts';
 import { mapBloqueo } from '../../lib/mapeadores.ts';
 import type { Reloj } from '../../tipos.ts';
+
+function asuntoBloqueo(motivo: string, nombreProfesional: string | null): string {
+  if (motivo) return motivo;
+  return nombreProfesional ? `bloqueo de ${nombreProfesional}` : 'cierre del negocio';
+}
 
 export function crearServicioBloqueos(prisma: Bd, reloj: Reloj) {
   return {
@@ -17,88 +24,97 @@ export function crearServicioBloqueos(prisma: Bd, reloj: Reloj) {
         }
       }
 
-      if (datos.profesionalId !== null) {
-        const prof = await prisma.profesional.findUnique({
-          where: { id: datos.profesionalId },
-          select: { id: true },
-        });
-        if (!prof) throw noEncontrado('Profesional no encontrado');
-      }
-
       const inicio = new Date(datos.inicio);
       const fin = new Date(datos.fin);
       const ahora = reloj();
 
-      const bloqueo = await prisma.$transaction(async (tx) => {
-        const citasEncimadas = await tx.cita.count({
-          where: {
-            estado: 'CONFIRMADA',
-            ...(datos.profesionalId !== null ? { profesionalId: datos.profesionalId } : {}),
-            inicio: { lt: fin },
-            fin: { gt: inicio },
-          },
-        });
+      const bloqueo = await conReintentos(() =>
+        prisma.$transaction(async (tx) => {
+          let nombreProfesional: string | null = null;
+          if (datos.profesionalId === null) {
+            await bloquearAgendaGlobal(tx);
+          } else {
+            await bloquearAgendaProfesionales(tx, [datos.profesionalId]);
+            const prof = await tx.profesional.findUnique({
+              where: { id: datos.profesionalId },
+              select: { id: true, nombre: true },
+            });
+            if (!prof) throw noEncontrado('Profesional no encontrado');
+            nombreProfesional = prof.nombre;
+          }
 
-        if (citasEncimadas > 0) {
-          const mensaje =
-            citasEncimadas === 1
-              ? 'Hay 1 cita confirmada en ese horario'
-              : `Hay ${citasEncimadas} citas confirmadas en ese horario`;
-          throw conflicto('HUECO_OCUPADO', mensaje);
-        }
+          const citasEncimadas = await tx.cita.count({
+            where: {
+              estado: 'CONFIRMADA',
+              ...(datos.profesionalId !== null ? { profesionalId: datos.profesionalId } : {}),
+              inicio: { lt: fin },
+              fin: { gt: inicio },
+            },
+          });
 
-        const creado = await tx.bloqueo.create({
-          data: {
-            profesionalId: datos.profesionalId,
-            inicio,
-            fin,
-            motivo: datos.motivo,
-          },
-        });
+          if (citasEncimadas > 0) {
+            const mensaje =
+              citasEncimadas === 1
+                ? 'Hay 1 cita confirmada en ese horario'
+                : `Hay ${citasEncimadas} citas confirmadas en ese horario`;
+            throw conflicto('HUECO_OCUPADO', mensaje);
+          }
 
-        await registrarAuditoria(tx, {
-          usuarioId: usuario.id,
-          accion: 'BLOQUEO_CREADO',
-          entidad: 'Bloqueo',
-          entidadId: creado.id,
-          fecha: ahora,
-          detalle: {
-            profesionalId: creado.profesionalId,
-            inicio: creado.inicio.toISOString(),
-            fin: creado.fin.toISOString(),
-          },
-        });
+          const creado = await tx.bloqueo.create({
+            data: {
+              profesionalId: datos.profesionalId,
+              inicio,
+              fin,
+              motivo: datos.motivo,
+            },
+          });
 
-        return creado;
-      });
+          await registrarAuditoria(tx, {
+            usuarioId: usuario.id,
+            accion: 'BLOQUEO_CREADO',
+            entidadId: creado.id,
+            asunto: asuntoBloqueo(creado.motivo, nombreProfesional),
+            fecha: ahora,
+          });
+
+          return creado;
+        }),
+      );
 
       return mapBloqueo(bloqueo);
     },
 
     async borrar(usuario: UsuarioSesion, id: string): Promise<void> {
+      if (usuario.rol === 'EMPLEADO' && !usuario.profesionalId) {
+        throw noEncontrado('Bloqueo no encontrado');
+      }
+
       const ahora = reloj();
 
-      await prisma.$transaction(async (tx) => {
-        const bloqueo = await tx.bloqueo.findUnique({ where: { id } });
-        if (!bloqueo) throw noEncontrado('Bloqueo no encontrado');
+      await conReintentos(() =>
+        prisma.$transaction(async (tx) => {
+          const bloqueo = await tx.bloqueo.findUnique({
+            where: { id },
+            include: { profesional: { select: { nombre: true } } },
+          });
+          if (!bloqueo) throw noEncontrado('Bloqueo no encontrado');
 
-        if (usuario.rol === 'EMPLEADO') {
-          if (!usuario.profesionalId || bloqueo.profesionalId !== usuario.profesionalId) {
+          if (usuario.rol === 'EMPLEADO' && bloqueo.profesionalId !== usuario.profesionalId) {
             throw noEncontrado('Bloqueo no encontrado');
           }
-        }
 
-        await tx.bloqueo.delete({ where: { id: bloqueo.id } });
+          const { count } = await tx.bloqueo.deleteMany({ where: { id: bloqueo.id } });
+          if (count === 0) throw noEncontrado('Bloqueo no encontrado');
 
-        await registrarAuditoria(tx, {
-          usuarioId: usuario.id,
-          accion: 'BLOQUEO_ELIMINADO',
-          entidad: 'Bloqueo',
-          entidadId: bloqueo.id,
-          fecha: ahora,
-          detalle: { profesionalId: bloqueo.profesionalId },
-        });
-      });
+          await registrarAuditoria(tx, {
+            usuarioId: usuario.id,
+            accion: 'BLOQUEO_BORRADO',
+            entidadId: bloqueo.id,
+            asunto: asuntoBloqueo(bloqueo.motivo, bloqueo.profesional?.nombre ?? null),
+            fecha: ahora,
+          });
+        }),
+      );
     },
   };
 }

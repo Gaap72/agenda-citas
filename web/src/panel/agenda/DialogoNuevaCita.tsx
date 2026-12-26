@@ -9,7 +9,7 @@ import {
 } from '@agenda/compartido';
 import type { ClienteResumen, FechaLocal, ProfesionalPanel, ServicioPanel } from '@agenda/compartido';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ErrorApi } from '../../api/api.ts';
 import { usarApi } from '../../api/contexto.tsx';
@@ -18,18 +18,32 @@ import { Boton } from '../../componentes/Boton.tsx';
 import { CampoArea, CampoSelector, CampoTexto } from '../../componentes/Campo.tsx';
 import { Dialogo } from '../../componentes/Dialogo.tsx';
 import { Alerta } from '../../componentes/Estados.tsx';
+import { invalidarPorCambio } from '../../lib/cache.ts';
+import { separarErroresCampo } from '../../lib/errores.ts';
 import { usarValorConEspera } from '../../lib/espera.ts';
+import { usarPanel } from '../MarcoPanel.tsx';
 import estilos from './DialogosAgenda.module.css';
 
 export interface PropiedadesDialogoNuevaCita {
   fechaInicial: FechaLocal;
   horaInicial: string;
   profesionalInicialId?: string;
+  /** Cuando viene de un hueco concreto, limita los servicios a los de ese profesional salvo que se cambie. */
+  fijarAProfesionalInicial?: boolean;
   servicios: readonly ServicioPanel[];
   profesionales: readonly ProfesionalPanel[];
   zona: string;
   alCerrar: () => void;
 }
+
+const CONTROLES_NUEVA_CITA = [
+  'servicioId',
+  'profesionalId',
+  'cliente.nombre',
+  'cliente.telefono',
+  'cliente.correo',
+  'notasInternas',
+] as const;
 
 export function DialogoNuevaCita({
   fechaInicial,
@@ -42,15 +56,55 @@ export function DialogoNuevaCita({
 }: PropiedadesDialogoNuevaCita) {
   const api = usarApi();
   const consultas = useQueryClient();
+  const { usuario } = usarPanel();
   const { notificar } = usarAvisos();
 
-  const serviciosActivos = servicios.filter((s) => s.activo);
-  const profesionalesActivos = profesionales.filter((p) => p.activo);
+  const esEmpleado = usuario.rol === 'EMPLEADO';
 
-  const [servicioId, setServicioId] = useState(serviciosActivos[0]?.id ?? '');
-  const [profesionalId, setProfesionalId] = useState(
-    profesionalInicialId ?? profesionalesActivos[0]?.id ?? '',
+  const profesionalesVisibles = useMemo(() => {
+    const activos = profesionales.filter((p) => p.activo);
+    return esEmpleado ? activos.filter((p) => p.id === usuario.profesionalId) : activos;
+  }, [profesionales, esEmpleado, usuario.profesionalId]);
+
+  const serviciosActivos = useMemo(() => {
+    const activos = servicios.filter((s) => s.activo);
+    return activos.filter((s) => profesionalesVisibles.some((p) => p.servicioIds.includes(s.id)));
+  }, [servicios, profesionalesVisibles]);
+
+  const profesionalInicial = useMemo(
+    () =>
+      profesionalesVisibles.find((p) => p.id === profesionalInicialId) ??
+      profesionalesVisibles.find((p) => p.servicioIds.some((id) => serviciosActivos.some((s) => s.id === id))) ??
+      profesionalesVisibles[0],
+    [profesionalesVisibles, profesionalInicialId, serviciosActivos],
   );
+
+  const [profesionalId, setProfesionalId] = useState(profesionalInicial?.id ?? '');
+  const [servicioId, setServicioId] = useState(() => {
+    if (profesionalInicial) {
+      const compatible = serviciosActivos.find((s) => profesionalInicial.servicioIds.includes(s.id));
+      if (compatible) return compatible.id;
+    }
+    return serviciosActivos[0]?.id ?? '';
+  });
+
+  const profesionalesCompatibles = useMemo(
+    () => profesionalesVisibles.filter((p) => p.servicioIds.includes(servicioId)),
+    [profesionalesVisibles, servicioId],
+  );
+
+  const profesionalActual = useMemo(
+    () => profesionalesVisibles.find((p) => p.id === profesionalId),
+    [profesionalesVisibles, profesionalId],
+  );
+
+  const serviciosCompatibles = useMemo(() => {
+    if (esEmpleado && profesionalActual) {
+      return serviciosActivos.filter((s) => profesionalActual.servicioIds.includes(s.id));
+    }
+    return serviciosActivos;
+  }, [esEmpleado, profesionalActual, serviciosActivos]);
+
   const [fecha, setFecha] = useState<FechaLocal>(fechaInicial);
   const [hora, setHora] = useState(horaInicial);
 
@@ -59,7 +113,7 @@ export function DialogoNuevaCita({
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
   const [correo, setCorreo] = useState('');
-  const [notas, setNotas] = useState('');
+  const [notasInternas, setNotasInternas] = useState('');
   const [erroresCampo, setErroresCampo] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
 
@@ -72,21 +126,28 @@ export function DialogoNuevaCita({
   const mutacionCrear = useMutation({
     mutationFn: api.panel.crearCita,
     onSuccess: () => {
-      void consultas.invalidateQueries({ queryKey: ['panel', 'agenda'] });
-      void consultas.invalidateQueries({ queryKey: ['panel', 'clientes'] });
-      void consultas.invalidateQueries({ queryKey: ['panel', 'resumen'] });
+      void invalidarPorCambio(consultas, 'citaPanel');
       notificar('Cita creada.');
       alCerrar();
     },
     onError: (err) => {
       if (err instanceof ErrorApi && err.codigo === 'DATOS_NO_VALIDOS' && Object.keys(err.campos).length > 0) {
-        setErroresCampo(err.campos);
-        setErrorGeneral(null);
+        const separados = separarErroresCampo(err.campos, CONTROLES_NUEVA_CITA);
+        setErroresCampo(separados.campos);
+        setErrorGeneral(separados.general);
         return;
       }
       setErrorGeneral(err instanceof Error ? err.message : 'No se pudo crear la cita.');
     },
   });
+
+  function cambiarServicio(nuevoServicioId: string) {
+    setServicioId(nuevoServicioId);
+    const compatibles = profesionalesVisibles.filter((p) => p.servicioIds.includes(nuevoServicioId));
+    if (!compatibles.some((p) => p.id === profesionalId)) {
+      setProfesionalId(compatibles[0]?.id ?? '');
+    }
+  }
 
   function seleccionarClienteExistente(cliente: ClienteResumen) {
     setNombre(cliente.nombre);
@@ -113,13 +174,14 @@ export function DialogoNuevaCita({
       profesionalId,
       inicio: inicioInst.toISOString(),
       cliente: { nombre, telefono, correo },
-      notas,
+      notasInternas,
     };
 
     const validacion = esquemaCrearCita.safeParse(entrada);
     if (!validacion.success) {
-      setErroresCampo(camposConError(validacion.error));
-      setErrorGeneral(null);
+      const separados = separarErroresCampo(camposConError(validacion.error), CONTROLES_NUEVA_CITA);
+      setErroresCampo(separados.campos);
+      setErrorGeneral(separados.general);
       return;
     }
 
@@ -128,19 +190,28 @@ export function DialogoNuevaCita({
     mutacionCrear.mutate(entrada);
   }
 
+  const sinOpciones = serviciosCompatibles.length === 0 || profesionalesCompatibles.length === 0;
+
   return (
     <Dialogo abierto titulo="Nueva cita" alCerrar={alCerrar}>
       <form className={estilos.cuerpo} onSubmit={manejarEnvio} noValidate>
         {errorGeneral ? <Alerta tipo="error">{errorGeneral}</Alerta> : null}
 
+        {sinOpciones ? (
+          <Alerta tipo="aviso">
+            No hay servicios activos asignados a un profesional disponible. Asigna servicios en la sección de Equipo.
+          </Alerta>
+        ) : null}
+
         <CampoSelector
           id="nueva-cita-servicio"
           etiqueta="Servicio"
           value={servicioId}
-          onChange={(e) => setServicioId(e.target.value)}
+          disabled={serviciosCompatibles.length === 0}
+          onChange={(e) => cambiarServicio(e.target.value)}
           error={erroresCampo.servicioId}
         >
-          {serviciosActivos.map((s) => (
+          {serviciosCompatibles.map((s) => (
             <option key={s.id} value={s.id}>
               {s.nombre} ({formatearDuracion(s.duracionMin)} · {formatearPrecio(s.precioCentavos)})
             </option>
@@ -151,10 +222,11 @@ export function DialogoNuevaCita({
           id="nueva-cita-profesional"
           etiqueta="Profesional"
           value={profesionalId}
+          disabled={esEmpleado || profesionalesCompatibles.length <= 1}
           onChange={(e) => setProfesionalId(e.target.value)}
           error={erroresCampo.profesionalId}
         >
-          {profesionalesActivos.map((p) => (
+          {profesionalesCompatibles.map((p) => (
             <option key={p.id} value={p.id}>
               {p.nombre}
             </option>
@@ -239,18 +311,25 @@ export function DialogoNuevaCita({
 
         <CampoArea
           id="nueva-cita-notas"
-          etiqueta="Notas"
+          etiqueta="Notas internas"
           opcional
-          value={notas}
-          onChange={(e) => setNotas(e.target.value)}
-          error={erroresCampo.notas}
+          ayuda="Solo visibles para el equipo."
+          value={notasInternas}
+          onChange={(e) => setNotasInternas(e.target.value)}
+          error={erroresCampo.notasInternas}
         />
 
         <div className={estilos.pie}>
           <Boton variante="secundario" onClick={alCerrar}>
             Cancelar
           </Boton>
-          <Boton type="submit" variante="primario" cargando={mutacionCrear.isPending} textoCargando="Creando…">
+          <Boton
+            type="submit"
+            variante="primario"
+            disabled={sinOpciones}
+            cargando={mutacionCrear.isPending}
+            textoCargando="Creando…"
+          >
             Crear cita
           </Boton>
         </div>

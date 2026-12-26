@@ -9,12 +9,10 @@ export interface DatosCalendarioIcs {
     estado: EstadoCita;
     inicio: string;
     fin: string;
-    nombreReserva: string;
-    notas: string;
   };
   servicio: { nombre: string };
   profesional: ProfesionalBreve;
-  negocio: Pick<NegocioPublico, 'nombre' | 'direccion' | 'telefono'>;
+  negocio: Pick<NegocioPublico, 'nombre' | 'direccion'>;
   ahora: Date;
 }
 
@@ -22,7 +20,9 @@ export interface DatosCalendarioIcs {
 export function escaparTextoIcs(texto: string): string {
   return texto
     .replaceAll('\\', '\\\\')
-    .replace(/\r\n|\r|\n/g, '\\n')
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\r', '\n')
+    .replaceAll('\n', '\\n')
     .replaceAll(';', '\\;')
     .replaceAll(',', '\\,');
 }
@@ -60,31 +60,29 @@ export function doblarLinea(linea: string): string {
   return partes.join('\r\n');
 }
 
-/** Genera un archivo .ics válido (RFC 5545) con saltos CRLF y horas en UTC. */
+/** Genera un archivo .ics válido (RFC 5545) con el mismo formato que el servidor. */
 export function generarCalendarioIcs({ cita, servicio, profesional, negocio, ahora }: DatosCalendarioIcs): string {
-  const lineasDescripcion = [
+  const descripcion = [
     `Folio: #${cita.folio}`,
     `Servicio: ${servicio.nombre}`,
     `Profesional: ${profesional.nombre}`,
-    `Reservado por: ${cita.nombreReserva}`,
-    `Teléfono del negocio: ${negocio.telefono}`,
-  ];
-  if (cita.notas) lineasDescripcion.push(`Notas: ${cita.notas}`);
+    `Negocio: ${negocio.nombre}`,
+  ].join('\n');
 
   const lineas = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Agenda Citas//Demo//ES',
+    'PRODID:-//Agenda Citas//ES',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `UID:cita-${cita.id}@agenda-citas.example`,
+    `UID:cita-${cita.folio}@agenda-citas`,
     `DTSTAMP:${fechaIcsUtc(ahora)}`,
     `DTSTART:${fechaIcsUtc(cita.inicio)}`,
     `DTEND:${fechaIcsUtc(cita.fin)}`,
-    `SUMMARY:${escaparTextoIcs(`${servicio.nombre} — ${negocio.nombre}`)}`,
+    `SUMMARY:${escaparTextoIcs(`${servicio.nombre} - ${negocio.nombre}`)}`,
+    `DESCRIPTION:${escaparTextoIcs(descripcion)}`,
     ...(negocio.direccion ? [`LOCATION:${escaparTextoIcs(negocio.direccion)}`] : []),
-    `DESCRIPTION:${escaparTextoIcs(lineasDescripcion.join('\n'))}`,
     `STATUS:${cita.estado === 'CANCELADA' ? 'CANCELLED' : 'CONFIRMED'}`,
     'END:VEVENT',
     'END:VCALENDAR',

@@ -1,4 +1,6 @@
+import { ACCIONES } from '@agenda/compartido';
 import type {
+  Accion,
   Bloqueo as BloqueoDto,
   CitaPanel,
   CitaPublica,
@@ -23,7 +25,13 @@ import type {
   Usuario,
 } from '../generado/prisma/client.ts';
 
-export function mapNegocioPublico(n: Negocio): NegocioPublico {
+const ACCIONES_VALIDAS = new Set<string>(ACCIONES);
+
+function esAccion(valor: string): valor is Accion {
+  return ACCIONES_VALIDAS.has(valor);
+}
+
+export function mapNegocioPublico(n: Negocio, modoDemo: boolean): NegocioPublico {
   return {
     nombre: n.nombre,
     direccion: n.direccion,
@@ -31,12 +39,18 @@ export function mapNegocioPublico(n: Negocio): NegocioPublico {
     zonaHoraria: n.zonaHoraria,
     diasMaximos: n.diasMaximos,
     horasCancelacion: n.horasCancelacion,
+    modoDemo,
   };
 }
 
 export function mapNegocioCompleto(n: Negocio): NegocioCompleto {
   return {
-    ...mapNegocioPublico(n),
+    nombre: n.nombre,
+    direccion: n.direccion,
+    telefono: n.telefono,
+    zonaHoraria: n.zonaHoraria,
+    diasMaximos: n.diasMaximos,
+    horasCancelacion: n.horasCancelacion,
     intervaloMin: n.intervaloMin,
     antelacionMinimaMin: n.antelacionMinimaMin,
   };
@@ -144,6 +158,7 @@ export function mapCitaPanel(
     fin: cita.fin.toISOString(),
     precioCentavos: cita.precioCentavos,
     notas: cita.notas,
+    notasInternas: cita.notasInternas,
     creadaEn: cita.creadaEn.toISOString(),
     servicio: {
       id: cita.servicio.id,
@@ -193,24 +208,19 @@ export function mapEntradaAuditoria(fila: {
   id: string;
   fecha: Date;
   accion: string;
-  entidad: string;
   entidadId: string;
-  detalle: unknown;
+  asunto: string;
   usuario: { nombre: string } | null;
 }): EntradaAuditoria {
-  const detalle: Record<string, unknown> = {};
-  if (typeof fila.detalle === 'object' && fila.detalle !== null && !Array.isArray(fila.detalle)) {
-    for (const [clave, valor] of Object.entries(fila.detalle)) {
-      detalle[clave] = valor;
-    }
+  if (!esAccion(fila.accion)) {
+    throw new Error(`Acción de auditoría desconocida: ${fila.accion}`);
   }
   return {
     id: fila.id,
     fecha: fila.fecha.toISOString(),
     usuario: fila.usuario?.nombre ?? null,
     accion: fila.accion,
-    entidad: fila.entidad,
     entidadId: fila.entidadId,
-    detalle,
+    asunto: fila.asunto,
   };
 }

@@ -5,6 +5,7 @@ import { ErrorApi } from '../api/api.ts';
 import type { Api } from '../api/api.ts';
 import { ProveedorApi } from '../api/contexto.tsx';
 import { ProveedorAvisos } from '../componentes/Avisos.tsx';
+import { limpiarCachePrivada } from '../lib/cache.ts';
 import { crearRutas } from './rutas.tsx';
 
 export function crearClienteConsultas(): QueryClient {
@@ -13,6 +14,7 @@ export function crearClienteConsultas(): QueryClient {
   const manejarErrorSesion = (error: unknown) => {
     if (error instanceof ErrorApi && error.codigo === 'SIN_SESION') {
       cliente.setQueryData(['sesion'], null);
+      limpiarCachePrivada(cliente);
     }
   };
 
