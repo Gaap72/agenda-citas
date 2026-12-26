@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generado/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Rol {
+  ADMIN
+  EMPLEADO
+}
+
+enum EstadoCita {
+  CONFIRMADA
+  ATENDIDA
+  NO_ASISTIO
+  CANCELADA
+}
+
+enum OrigenCita {
+  WEB
+  PANEL
+}
+
+/// Una sola fila (id = 1) con los datos y las reglas del negocio.
+model Negocio {
+  id                   Int    @id @default(1)
+  nombre               String
+  direccion            String
+  telefono             String
+  zonaHoraria          String @default("America/Merida")
+  /// Cada cuántos minutos puede empezar una cita.
+  intervaloMin         Int    @default(15)
+  /// Con cuánta antelación mínima se puede reservar en línea.
+  antelacionMinimaMin  Int    @default(60)
+  /// Hasta cuántos días por delante se puede reservar en línea.
+  diasMaximos          Int    @default(30)
+  /// Hasta cuántas horas antes puede el cliente cancelar o cambiar su cita.
+  horasCancelacion     Int    @default(3)
+}
+
+model Usuario {
+  id            String       @id @default(uuid()) @db.Uuid
+  correo        String       @unique
+  nombre        String
+  claveHash     String
+  rol           Rol
+  activo        Boolean      @default(true)
+  /// Un empleado solo ve la agenda del profesional al que está ligado.
+  profesionalId String?      @unique @db.Uuid
+  profesional   Profesional? @relation(fields: [profesionalId], references: [id], onDelete: SetNull)
+  creadoEn      DateTime     @default(now()) @db.Timestamptz(3)
+  sesiones      Sesion[]
+  auditoria     Auditoria[]
+}
+
+model Sesion {
+  id        String   @id @default(uuid()) @db.Uuid
+  /// SHA-256 del token: si alguien lee la tabla no puede usar las sesiones.
+  tokenHash String   @unique
+  usuarioId String   @db.Uuid
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  creadaEn  DateTime @default(now()) @db.Timestamptz(3)
+  expiraEn  DateTime @db.Timestamptz(3)
+
+  @@index([usuarioId])
+}
+
+model Profesional {
+  id        String                @id @default(uuid()) @db.Uuid
+  nombre    String
+  color     String                @default("#8a3b6b")
+  activo    Boolean               @default(true)
+  orden     Int                   @default(0)
+  servicios ProfesionalServicio[]
+  horarios  Horario[]
+  bloqueos  Bloqueo[]
+  citas     Cita[]
+  usuario   Usuario?
+}
+
+model Servicio {
+  id             String                @id @default(uuid()) @db.Uuid
+  nombre         String
+  descripcion    String                @default("")
+  duracionMin    Int
+  precioCentavos Int
+  activo         Boolean               @default(true)
+  orden          Int                   @default(0)
+  profesionales  ProfesionalServicio[]
+  citas          Cita[]
+}
+
+model ProfesionalServicio {
+  profesionalId String      @db.Uuid
+  servicioId    String      @db.Uuid
+  profesional   Profesional @relation(fields: [profesionalId], references: [id], onDelete: Cascade)
+  servicio      Servicio    @relation(fields: [servicioId], references: [id], onDelete: Cascade)
+
+  @@id([profesionalId, servicioId])
+  @@index([servicioId])
+}
+
+/// Tramo de trabajo semanal, en minutos desde la medianoche local. Puede haber varios por día.
+model Horario {
+  id            String      @id @default(uuid()) @db.Uuid
+  profesionalId String      @db.Uuid
+  profesional   Profesional @relation(fields: [profesionalId], references: [id], onDelete: Cascade)
+  /// 1 = lunes … 7 = domingo (ISO 8601).
+  diaSemana     Int
+  inicioMin     Int
+  finMin        Int
+
+  @@index([profesionalId, diaSemana])
+}
+
+/// Tiempo no disponible. Sin profesional, cierra todo el negocio (por ejemplo, un festivo).
+model Bloqueo {
+  id            String       @id @default(uuid()) @db.Uuid
+  profesionalId String?      @db.Uuid
+  profesional   Profesional? @relation(fields: [profesionalId], references: [id], onDelete: Cascade)
+  inicio        DateTime     @db.Timestamptz(3)
+  fin           DateTime     @db.Timestamptz(3)
+  motivo        String       @default("")
+
+  @@index([inicio, fin])
+}
+
+model Cliente {
+  id       String   @id @default(uuid()) @db.Uuid
+  nombre   String
+  /// Normalizado a formato internacional (+52…): identifica al cliente.
+  telefono String   @unique
+  correo   String?
+  notas    String   @default("")
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  citas    Cita[]
+}
+
+model Cita {
+  id             String      @id @default(uuid()) @db.Uuid
+  folio          Int         @unique @default(autoincrement())
+  clienteId      String      @db.Uuid
+  cliente        Cliente     @relation(fields: [clienteId], references: [id])
+  /// Nombre escrito al reservar. El enlace público muestra este y no el del cliente registrado, para no
+  /// revelar de quién es un teléfono.
+  nombreReserva  String
+  profesionalId  String      @db.Uuid
+  profesional    Profesional @relation(fields: [profesionalId], references: [id])
+  servicioId     String      @db.Uuid
+  servicio       Servicio    @relation(fields: [servicioId], references: [id])
+  inicio         DateTime    @db.Timestamptz(3)
+  fin            DateTime    @db.Timestamptz(3)
+  /// Precio al reservar: cambiar el servicio después no altera las citas ya hechas.
+  precioCentavos Int
+  estado         EstadoCita  @default(CONFIRMADA)
+  origen         OrigenCita
+  /// SHA-256 del token del enlace del cliente.
+  tokenHash      String      @unique
+  notas          String      @default("")
+  creadaEn       DateTime    @default(now()) @db.Timestamptz(3)
+  canceladaEn    DateTime?   @db.Timestamptz(3)
+
+  @@index([inicio])
+  @@index([profesionalId, inicio])
+  @@index([clienteId])
+}
+
+model Auditoria {
+  id        String   @id @default(uuid()) @db.Uuid
+  fecha     DateTime @default(now()) @db.Timestamptz(3)
+  /// Vacío cuando lo hizo el cliente desde su enlace.
+  usuarioId String?  @db.Uuid
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  accion    String
+  entidad   String
+  entidadId String
+  detalle   Json     @default("{}")
+
+  @@index([fecha])
+}

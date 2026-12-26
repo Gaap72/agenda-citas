@@ -1,0 +1,48 @@
+{
+  "name": "agenda-citas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema de citas en línea para negocios: reservas públicas y panel de administración.",
+  "author": "Genaro Aurelio Antonio Pacheco (Gaap72)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "compartido",
+    "servidor",
+    "web"
+  ],
+  "scripts": {
+    "bd": "node scripts/bd-local.mjs",
+    "generar": "npm --workspace servidor run generar",
+    "migrar": "npm --workspace servidor run migrar",
+    "semilla": "npm --workspace servidor run semilla",
+    "dev": "node scripts/dev.mjs",
+    "dev:servidor": "npm --workspace servidor run dev",
+    "dev:web": "npm --workspace web run dev",
+    "build": "npm --workspace web run build && npm --workspace servidor run build",
+    "build:demo": "npm --workspace web run build:demo",
+    "start": "npm --workspace servidor start",
+    "tipos": "tsc",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run",
+    "test:rapidas": "vitest run --project compartido --project web",
+    "test:e2e": "playwright test",
+    "postinstall": "npm run generar"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "oxlint": "1.99.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "@embedded-postgres/windows-x64@19.0.0-beta.20": true,
+    "@prisma/engines@7.10.1": true,
+    "esbuild@0.28.2": true,
+    "prisma@7.10.1": true
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.pg/
+.env
+*.log
+servidor/src/generado/
+playwright-report/
+test-results/
+resultados/
+cobertura/
+.vite/
