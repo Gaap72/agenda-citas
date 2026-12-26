@@ -46,13 +46,6 @@ export function PaginaEntrar() {
     queryFn: () => api.sesion.actual(),
   });
 
-  // Asegura que no quede caché privada de una sesión caducada al mostrar el acceso.
-  useEffect(() => {
-    if (!consultaSesion.data) {
-      limpiarCachePrivada(consultas);
-    }
-  }, [consultaSesion.data, consultas]);
-
   const consultaNegocioPublico = useQuery({
     queryKey: ['publico', 'negocio'],
     enabled: !esDemo,

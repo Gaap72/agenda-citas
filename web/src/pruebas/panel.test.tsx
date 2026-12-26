@@ -42,9 +42,16 @@ describe('panel de administración y permisos', () => {
 
     const { cliente } = renderizarApp(api, { rutaInicial: '/panel/clientes?buscar=sofia' });
 
-    expect(await screen.findByRole('heading', { name: /Panel de administración/i })).toBeInTheDocument();
-    // La caché privada debe haberse borrado al caducar la sesión
-    expect(cliente.getQueriesData({ queryKey: ['panel'] })).toHaveLength(0);
+    // Se mira en el instante en que aparece la pantalla de entrar: un momento después sería demasiado fácil.
+    const restos = await new Promise<number>((resolver) => {
+      const vigilante = new MutationObserver(() => {
+        if (!screen.queryByRole('heading', { name: /Panel de administración/i })) return;
+        vigilante.disconnect();
+        resolver(cliente.getQueriesData({ queryKey: ['panel'] }).length);
+      });
+      vigilante.observe(document.body, { childList: true, subtree: true });
+    });
+    expect(restos).toBe(0);
 
     fijarSesion(null);
     await usuario.type(screen.getByLabelText(/Correo electrónico/i), 'admin@flamboyan.example');

@@ -4,7 +4,7 @@
 
 import type { NegocioCompleto, UsuarioSesion } from '@agenda/compartido';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { usarApi } from '../api/contexto.tsx';
@@ -70,6 +70,10 @@ export function MarcoPanel() {
     queryFn: () => api.sesion.actual(),
   });
 
+  // Los datos del negocio se borran cuando el panel desaparece, sea por salir o porque caducó la sesión.
+  // Hacerlo antes no basta: mientras sigue en pantalla, sus consultas volverían a crearse.
+  useLayoutEffect(() => () => limpiarCachePrivada(consultas), [consultas]);
+
   const usuario = consultaSesion.data;
 
   const consultaNegocio = useQuery({
@@ -82,7 +86,6 @@ export function MarcoPanel() {
     mutationFn: () => api.sesion.salir(),
     onSuccess: () => {
       consultas.setQueryData(['sesion'], null);
-      limpiarCachePrivada(consultas);
       navegar('/entrar', { replace: true });
     },
   });
