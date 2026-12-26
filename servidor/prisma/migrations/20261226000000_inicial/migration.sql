@@ -108,6 +108,7 @@ CREATE TABLE "Cliente" (
     "telefono" TEXT NOT NULL,
     "correo" TEXT,
     "notas" TEXT NOT NULL DEFAULT '',
+    "busqueda" TEXT NOT NULL DEFAULT '',
     "creadoEn" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Cliente_pkey" PRIMARY KEY ("id")
@@ -128,6 +129,7 @@ CREATE TABLE "Cita" (
     "origen" "OrigenCita" NOT NULL,
     "tokenHash" TEXT NOT NULL,
     "notas" TEXT NOT NULL DEFAULT '',
+    "notasInternas" TEXT NOT NULL DEFAULT '',
     "creadaEn" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "canceladaEn" TIMESTAMPTZ(3),
 
@@ -140,9 +142,8 @@ CREATE TABLE "Auditoria" (
     "fecha" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "usuarioId" UUID,
     "accion" TEXT NOT NULL,
-    "entidad" TEXT NOT NULL,
     "entidadId" TEXT NOT NULL,
-    "detalle" JSONB NOT NULL DEFAULT '{}',
+    "asunto" TEXT NOT NULL,
 
     CONSTRAINT "Auditoria_pkey" PRIMARY KEY ("id")
 );

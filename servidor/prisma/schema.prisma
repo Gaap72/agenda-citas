@@ -135,6 +135,8 @@ model Cliente {
   telefono String   @unique
   correo   String?
   notas    String   @default("")
+  /// Nombre, teléfono y correo en minúsculas y sin acentos: «sofia» encuentra a «Sofía».
+  busqueda String   @default("")
   creadoEn DateTime @default(now()) @db.Timestamptz(3)
   citas    Cita[]
 }
@@ -159,7 +161,10 @@ model Cita {
   origen         OrigenCita
   /// SHA-256 del token del enlace del cliente.
   tokenHash      String      @unique
+  /// Lo que escribió el cliente al reservar. Se ve en su enlace.
   notas          String      @default("")
+  /// Solo para el personal: nunca sale en el enlace público.
+  notasInternas  String      @default("")
   creadaEn       DateTime    @default(now()) @db.Timestamptz(3)
   canceladaEn    DateTime?   @db.Timestamptz(3)
 
@@ -174,10 +179,10 @@ model Auditoria {
   /// Vacío cuando lo hizo el cliente desde su enlace.
   usuarioId String?  @db.Uuid
   usuario   Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  /// Uno de los valores de ACCIONES (compartido).
   accion    String
-  entidad   String
   entidadId String
-  detalle   Json     @default("{}")
+  asunto    String
 
   @@index([fecha])
 }

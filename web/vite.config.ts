@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
     },
     build: esDemo
       ? {
-          outDir: '../docs',
+          outDir: 'dist-demo',
           emptyOutDir: true,
         }
       : undefined,

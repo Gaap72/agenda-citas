@@ -9,13 +9,17 @@ COPY servidor/prisma servidor/prisma
 COPY web/package.json web/
 RUN npm ci
 COPY . .
-RUN npm run build && npm prune --omit=dev
+RUN npm run build
+
+# Aparte, para que `compilar` conserve las herramientas de migrar y sembrar.
+FROM compilar AS dependencias
+RUN npm prune --omit=dev
 
 FROM node:24-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production PUERTO=3000
-COPY --from=compilar /app/node_modules node_modules
+COPY --from=dependencias /app/node_modules node_modules
 COPY --from=compilar /app/package.json ./
 COPY --from=compilar /app/servidor/package.json servidor/
 COPY --from=compilar /app/servidor/dist servidor/dist

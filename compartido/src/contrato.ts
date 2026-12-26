@@ -4,21 +4,29 @@
  * navegador implementa la misma interfaz, así que no se pueden separar sin que falle la compilación.
  */
 import { z } from 'zod';
+import es from 'zod/v4/locales/es.js';
 import { esFechaLocal, esZonaValida } from './fechas.ts';
 import { normalizarTelefono } from './telefono.ts';
+
+// Los mensajes que no se escriben a mano también salen en español.
+z.config(es());
 
 // ---------- Piezas ----------
 
 const id = z.uuid('Identificador no válido');
+/** PostgreSQL no admite el carácter nulo y los demás de control solo sirven para ensuciar (salvo el salto de línea). */
+const limpio = z.string().regex(/^[^\u0000-\u0009\u000b-\u001f\u007f]*$/, 'Hay caracteres que no se admiten').trim();
 const texto = (min: number, max: number, nombre: string) =>
-  z
-    .string()
-    .trim()
+  limpio
     .min(min, min === 1 ? `Escribe ${nombre}` : `Escribe ${nombre} (mínimo ${min} caracteres)`)
     .max(max, `Máximo ${max} caracteres`);
-const notas = z.string().trim().max(500, 'Máximo 500 caracteres');
-const instante = z.iso.datetime({ offset: true, error: 'Fecha y hora no válidas' });
-export const esquemaFecha = z.string().refine(esFechaLocal, 'Fecha no válida (AAAA-MM-DD)');
+const notas = limpio.max(500, 'Máximo 500 caracteres');
+const instante = z.iso
+  .datetime({ offset: true, error: 'Fecha y hora no válidas' })
+  .refine((v) => /^(19|20)\d\d-/.test(v), 'Fecha y hora no válidas');
+export const esquemaFecha = z
+  .string()
+  .refine((v) => esFechaLocal(v) && /^(19|20)\d\d-/.test(v), 'Fecha no válida (AAAA-MM-DD)');
 export const esquemaTelefono = z
   .string()
   .transform((valor, ctx) => {
@@ -59,12 +67,10 @@ export const esquemaCliente = z.object({
   correo: correoOpcional,
 });
 
-export const esquemaDisponibilidad = z.object({
-  servicioId: id,
-  profesionalId: id.optional(),
-  desde: esquemaFecha,
-  dias: z.coerce.number().int().min(1).max(14).default(7),
-});
+const semana = { desde: esquemaFecha, dias: z.coerce.number().int().min(1).max(14).default(7) };
+export const esquemaDisponibilidad = z.object({ servicioId: id, profesionalId: id.optional(), ...semana });
+/** Huecos para cambiar de hora una cita: su propio horario no cuenta como ocupado. */
+export const esquemaDisponibilidadCambio = z.object({ profesionalId: id.optional(), ...semana });
 
 export const esquemaReservar = z.object({
   servicioId: id,
@@ -95,29 +101,29 @@ export const esquemaCrearCita = z.object({
   profesionalId: id,
   inicio: instante,
   cliente: esquemaCliente,
-  notas: notas.default(''),
+  notasInternas: notas.default(''),
 });
 
 export const esquemaEditarCita = z
-  .object({ estado: z.enum(ESTADOS), inicio: instante, profesionalId: id, notas })
+  .object({ estado: z.enum(ESTADOS), inicio: instante, profesionalId: id, notasInternas: notas })
   .partial()
   .refine((c) => Object.keys(c).length > 0, 'No hay cambios');
 
 export const esquemaBuscarClientes = z.object({
-  buscar: z.string().trim().max(80).default(''),
+  buscar: limpio.max(80).default(''),
   pagina: z.coerce.number().int().min(1).default(1),
 });
 
 export const esquemaEditarCliente = z.object({ nombre: texto(2, 80, 'el nombre'), correo: correoOpcional, notas });
 
 export const esquemaBloqueo = z
-  .object({ profesionalId: id.nullable(), inicio: instante, fin: instante, motivo: z.string().trim().max(120).default('') })
+  .object({ profesionalId: id.nullable(), inicio: instante, fin: instante, motivo: limpio.max(120).default('') })
   .refine((b) => Date.parse(b.fin) > Date.parse(b.inicio), { path: ['fin'], message: 'Debe terminar después de empezar' })
   .refine((b) => Date.parse(b.fin) - Date.parse(b.inicio) <= 60 * 86_400_000, { path: ['fin'], message: 'Máximo 60 días' });
 
 export const esquemaServicio = z.object({
   nombre: texto(2, 80, 'el nombre'),
-  descripcion: z.string().trim().max(300).default(''),
+  descripcion: limpio.max(300).default(''),
   duracionMin: z.number().int().min(5, 'Mínimo 5 minutos').max(600, 'Máximo 600 minutos'),
   precioCentavos: z.number().int().min(0, 'No puede ser negativo').max(100_000_000),
   activo: z.boolean().default(true),
@@ -145,7 +151,7 @@ export const esquemaProfesional = z.object({
 
 export const esquemaNegocio = z.object({
   nombre: texto(2, 80, 'el nombre'),
-  direccion: z.string().trim().max(200),
+  direccion: limpio.max(200),
   telefono: esquemaTelefono,
   zonaHoraria: z.string().refine(esZonaValida, 'Zona horaria no válida'),
   intervaloMin: z.number().int().min(5).max(120),
@@ -180,9 +186,11 @@ export interface NegocioPublico {
   zonaHoraria: string;
   diasMaximos: number;
   horasCancelacion: number;
+  /** Instalación de demostración: los datos son ficticios y se renuevan solos. */
+  modoDemo: boolean;
 }
 
-export interface NegocioCompleto extends NegocioPublico {
+export interface NegocioCompleto extends Omit<NegocioPublico, 'modoDemo'> {
   intervaloMin: number;
   antelacionMinimaMin: number;
 }
@@ -246,7 +254,10 @@ export interface CitaPanel {
   inicio: string;
   fin: string;
   precioCentavos: number;
+  /** Lo que escribió el cliente. Solo lectura. */
   notas: string;
+  /** Solo para el personal. */
+  notasInternas: string;
   creadaEn: string;
   servicio: { id: string; nombre: string; duracionMin: number };
   profesional: ProfesionalBreve;
@@ -277,6 +288,7 @@ export interface ClienteResumen {
 }
 
 export interface PaginaClientes {
+  /** Por nombre, en orden alfabético. */
   clientes: ClienteResumen[];
   total: number;
   pagina: number;
@@ -301,11 +313,15 @@ export interface Resumen {
   ingresosCentavos: number;
   /** Suma de las confirmadas que aún no se atienden. */
   porCobrarCentavos: number;
-  /** Minutos con cita entre minutos de horario disponible (0 a 1), o null si no hay horario. */
+  /**
+   * Minutos con cita entre minutos de horario disponible (0 a 1), o null si no hay horario. Cuenta a los
+   * profesionales activos y a los inactivos que tuvieron citas en el periodo.
+   */
   ocupacion: number | null;
   /** NO_ASISTIO entre ATENDIDA + NO_ASISTIO (0 a 1), o null si no hay datos. */
   tasaAusencias: number | null;
   porDia: { fecha: string; citas: number }[];
+  /** De más a menos citas; con empate, por nombre. */
   porServicio: { servicioId: string; nombre: string; citas: number; ingresosCentavos: number }[];
 }
 
@@ -330,11 +346,35 @@ export interface EntradaAuditoria {
   fecha: string;
   /** null = lo hizo el cliente desde su enlace. */
   usuario: string | null;
-  accion: string;
-  entidad: string;
+  accion: Accion;
   entidadId: string;
-  detalle: Record<string, unknown>;
+  /** Con qué reconocerlo: «cita #12», «Corte de cabello», «Paola Canché»… Sin teléfonos ni correos. */
+  asunto: string;
 }
+
+// ---------- Auditoría ----------
+
+/** Todo lo que se registra. La web tiene una frase para cada acción. */
+export const ACCIONES = [
+  'CITA_CREADA',
+  'CITA_REPROGRAMADA',
+  'CITA_CANCELADA',
+  'CITA_ATENDIDA',
+  'CITA_NO_ASISTIO',
+  'CITA_REABIERTA',
+  'CITA_ANOTADA',
+  'CLIENTE_EDITADO',
+  'BLOQUEO_CREADO',
+  'BLOQUEO_BORRADO',
+  'SERVICIO_CREADO',
+  'SERVICIO_EDITADO',
+  'PROFESIONAL_CREADO',
+  'PROFESIONAL_EDITADO',
+  'NEGOCIO_EDITADO',
+  'USUARIO_CREADO',
+  'USUARIO_EDITADO',
+] as const;
+export type Accion = (typeof ACCIONES)[number];
 
 // ---------- Errores ----------
 

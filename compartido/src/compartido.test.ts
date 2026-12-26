@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calcularHuecos, camposConError, elegirProfesional, esquemaBloqueo, esquemaEditarCita, esquemaProfesional, esquemaRangoCitas, esquemaReservar,
   fechaEnZona, formatearDia, formatearDuracion, formatearHora, formatearPrecio, formatearTelefono, horaAMinutos, instanteLocal,
-  limitesDelDia, minutosAHora, normalizarTelefono, seSolapan, sumarDias,
+  esquemaNegocio, limitesDelDia, minutosAHora, normalizarBusqueda, normalizarTelefono, seSolapan, sumarDias, terminoBusqueda, textoBusquedaCliente,
 } from './index.ts';
 import type { OpcionesHuecos } from './index.ts';
 
@@ -109,7 +109,24 @@ describe('teléfono y formato', () => {
   });
 });
 
+describe('búsqueda', () => {
+  const sofia = textoBusquedaCliente({ nombre: 'Sofía  Muñoz', telefono: '+529995550101', correo: 'S@correo.example' });
+  it.each(['sofia', 'SOFÍA mu', '999 555 01', '(999) 555-0101', '+52 999', 's@correo'])('«%s» encuentra a Sofía', (b) => expect(sofia).toContain(terminoBusqueda(b)));
+  it('no toca los comodines de SQL: son texto normal', () => expect(normalizarBusqueda('100%_')).toBe('100%_'));
+});
+
 describe('contrato', () => {
+  it('los mensajes por defecto salen en español', () => {
+    const r = esquemaNegocio.safeParse({ intervaloMin: 2 });
+    expect(camposConError(r.error!).intervaloMin).toMatch(/pequeño|mínimo|menor/i);
+  });
+  it('rechaza caracteres de control y fechas imposibles, pero admite saltos de línea en las notas', () => {
+    const con = (cambios: object) => esquemaReservar.safeParse({ ...reserva, ...cambios }).success;
+    expect(con({ notas: 'uno\ndos' })).toBe(true);
+    expect(con({ notas: 'a\u0000b' })).toBe(false);
+    expect(con({ cliente: { ...reserva.cliente, nombre: 'So\u0007fía' } })).toBe(false);
+    expect(con({ inicio: '0000-01-01T00:00:00Z' })).toBe(false);
+  });
   const reserva = { servicioId: uuid(1), profesionalId: null, inicio: '2027-01-05T15:00:00Z', cliente: { nombre: ' Sofía ', telefono: '999 123 4567', correo: '' } };
   it('limpia y normaliza una reserva', () => {
     expect(esquemaReservar.parse(reserva)).toEqual({ ...reserva, notas: '', cliente: { nombre: 'Sofía', telefono: '+529991234567', correo: undefined } });

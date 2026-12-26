@@ -5,7 +5,7 @@
 import type {
   Agenda, Bloqueo, CitaPanel, CitaPublica, ClienteDetalle, CodigoError, Disponibilidad, Entrada, EntradaAuditoria, NegocioCompleto,
   NegocioPublico, PaginaClientes, ProfesionalPanel, ReservaCreada, Resumen, ServicioPanel, ServicioPublico, UsuarioPanel, UsuarioSesion,
-  esquemaBloqueo, esquemaBuscarClientes, esquemaCrearCita, esquemaCrearUsuario, esquemaDisponibilidad, esquemaEditarCita, esquemaEditarCliente,
+  esquemaBloqueo, esquemaBuscarClientes, esquemaCrearCita, esquemaCrearUsuario, esquemaDisponibilidad, esquemaDisponibilidadCambio, esquemaEditarCita, esquemaEditarCliente,
   esquemaEditarUsuario, esquemaEntrar, esquemaNegocio, esquemaProfesional, esquemaRangoCitas, esquemaReprogramar, esquemaReservar, esquemaServicio,
 } from '@agenda/compartido';
 
@@ -28,6 +28,8 @@ export interface Api {
     disponibilidad(consulta: Entrada<typeof esquemaDisponibilidad>): Promise<Disponibilidad>;
     reservar(datos: Entrada<typeof esquemaReservar>): Promise<ReservaCreada>;
     cita(token: string): Promise<CitaPublica>;
+    /** Huecos para cambiar de hora esa cita. Funciona aunque el servicio ya no se ofrezca. */
+    disponibilidadCambio(token: string, consulta: Entrada<typeof esquemaDisponibilidadCambio>): Promise<Disponibilidad>;
     cancelar(token: string): Promise<CitaPublica>;
     reprogramar(token: string, datos: Entrada<typeof esquemaReprogramar>): Promise<CitaPublica>;
     /** Contenido del archivo .ics para añadir la cita al calendario. */
