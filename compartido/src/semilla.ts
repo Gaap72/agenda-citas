@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Datos de ejemplo de un negocio FICTICIO, iguales para la base de datos y para la demo del navegador.
  * Las fechas son relativas a «ahora», para que la agenda nunca se vea vacía o vieja, y el azar lleva

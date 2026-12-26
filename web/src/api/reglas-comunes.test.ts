@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
+
 import { AHORA_BASE, describirReglas } from '../../../pruebas-comunes/reglas-api.ts';
 import type { Entorno } from '../../../pruebas-comunes/reglas-api.ts';
 import type { AlmacenDemo } from './demo/estado.ts';

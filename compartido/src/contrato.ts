@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Contrato de la API: lo que se envía (esquemas de Zod) y lo que se recibe (tipos).
  * El servidor valida con estos esquemas, la web valida los formularios con los mismos y la demo del

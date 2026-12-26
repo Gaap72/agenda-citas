@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
+
 import { Suspense, lazy } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, Navigate, Outlet, isRouteErrorResponse, useRouteError } from 'react-router';

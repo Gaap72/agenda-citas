@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Reparte los errores de validación entre los campos que tienen control propio y una alerta general
  * para que ningún fallo (como «horarios.0.finMin» o «inicio») se pierda en silencio.

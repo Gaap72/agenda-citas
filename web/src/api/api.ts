@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Todo lo que la interfaz puede pedir. Hay dos implementaciones intercambiables:
  * `http.ts` habla con el servidor y `demo/` guarda los datos en el navegador.

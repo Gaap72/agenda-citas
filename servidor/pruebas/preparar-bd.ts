@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Antes de las pruebas del servidor: una base PostgreSQL de verdad, con las migraciones aplicadas.
  * Sirve de molde: `bd-por-archivo.ts` hace una copia para cada archivo, y así corren en paralelo.

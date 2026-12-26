@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
+
 import { USUARIOS_DEMO, crearSemilla, textoBusquedaCliente } from '@agenda/compartido';
 import type { Bd } from '../bd.ts';
 import type { Reloj } from '../tipos.ts';

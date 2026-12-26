@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /** Da a cada archivo de pruebas su propia base, copiada de la que ya tiene las migraciones. */
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';

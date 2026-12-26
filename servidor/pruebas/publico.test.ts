@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
+
 import { MAX_CITAS_ACTIVAS, instanteLocal } from '@agenda/compartido';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';

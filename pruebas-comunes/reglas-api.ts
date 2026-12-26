@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
+
 import { ACCIONES, MAX_CITAS_ACTIVAS, USUARIOS_DEMO } from '@agenda/compartido';
 import type { Accion } from '@agenda/compartido';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

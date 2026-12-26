@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Genaro Aurelio Antonio Pacheco (Gaap72)
+// SPDX-License-Identifier: MIT
+// https://github.com/Gaap72/agenda-citas · gaap72-fp-ab5e065315
 /**
  * Normaliza un teléfono al formato internacional (+529991234567) o devuelve null si no es válido.
  * Diez dígitos sin prefijo se toman como de México. El antiguo «1» de celular (+52 1 …) se quita.
